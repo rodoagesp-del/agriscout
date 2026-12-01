@@ -1,4 +1,5 @@
-const CACHE_NAME = 'agriscout-cache-v6'; // v6 para malla irregular con Turf.js offline
+const CACHE_NAME = 'agriscout-cache-v8'; // v8 para reporte de evolución individual por árbol
+
 const urlsToCache = [
     './',
     './index.html',

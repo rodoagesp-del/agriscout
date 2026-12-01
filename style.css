@@ -100,3 +100,42 @@ body {
         overflow: visible !important;
     }
 }
+
+/* =========================================================
+   ETIQUETAS DISCRETAS DE MALLAS (FILAS, COLUMNAS Y NOMBRES)
+   ========================================================= */
+.grid-axis-label {
+    background: rgba(15, 23, 42, 0.72);
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 800;
+    padding: 1px 4px;
+    border-radius: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    text-align: center;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+.grid-axis-row {
+    color: #e9d5ff;
+    border-color: rgba(233, 213, 255, 0.6);
+}
+.grid-axis-col {
+    color: #fde68a;
+    border-color: rgba(253, 230, 138, 0.6);
+}
+.grid-name-label {
+    background: rgba(49, 46, 129, 0.78);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 900;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.65);
+    white-space: nowrap;
+    pointer-events: none;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+}

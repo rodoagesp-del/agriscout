@@ -85,19 +85,21 @@ function renderZonesOnMap() {
                 <span class="font-bold text-slate-700">${zone.name}</span>
                 <span class="text-xs text-slate-500"><i class="fa-solid fa-tree text-emerald-500"></i> ${zone.totalTrees || 0} árboles totales</span>
             </div>
-            <div class="flex gap-2">
+            <div class="flex gap-1">
+                <button onclick="exportZoneBanner('${zone.id}')" class="text-emerald-600 hover:bg-emerald-50 p-2 rounded transition" title="Exportar esta zona en alta resolución (Banner HD)"><i class="fa-solid fa-image"></i></button>
                 <button onclick="toggleEditZone('${zone.id}', this)" class="text-blue-500 hover:bg-blue-50 p-2 rounded transition" title="Editar vértices"><i class="fa-solid fa-pen-to-square"></i></button>
                 <button onclick="deleteZone('${zone.id}')" class="text-red-500 hover:bg-red-50 p-2 rounded transition" title="Eliminar sector"><i class="fa-solid fa-trash"></i></button>
             </div>
         </li>`;
     });
 
+    // Solo mostrar puntos rojos de evaluaciones que AÚN NO han sido asignadas a un árbol de malla
     if (appData.evaluations && appData.evaluations.length > 0) {
         appData.evaluations.forEach(ev => {
-            if (ev.lat && ev.lng) {
+            if (!ev.treeId && ev.lat && ev.lng) {
                 L.circleMarker([ev.lat, ev.lng], {
                     color: '#ffffff', fillColor: '#ef4444', radius: 6, fillOpacity: 1, weight: 2
-                }).addTo(drawnItems).bindPopup('<b>🌳 Árbol Evaluado</b>');
+                }).addTo(drawnItems).bindPopup('<b>🌳 Árbol Evaluado (Sin asignar a malla)</b>');
             }
         });
     }

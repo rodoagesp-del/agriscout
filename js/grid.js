@@ -5,6 +5,7 @@
 let gridDraft = { origin: null, colEnd: null, rowEnd: null };
 let gridDraftMarkers = L.featureGroup();
 let selectedTreeId = null;
+let treeChartInstance = null;
 
 // Estado temporal para Malla Irregular
 let irrDraft = {
@@ -538,6 +539,7 @@ function deleteGrid(gridId) {
             if (ev.treeId && removedTreeIds.has(ev.treeId)) ev.treeId = null;
         });
         saveData();
+        renderZonesOnMap(); // Refrescar puntos rojos de evaluaciones libres
         renderGridsOnMap();
         showToast("Malla eliminada");
     }
@@ -560,19 +562,37 @@ function renderGridsOnMap() {
         const gridTrees = appData.trees.filter(t => t.gridId === grid.id);
 
         if (grid.type === 'irregular') {
-            // Dibujar polilíneas reales guardadas
+            // Dibujar polilíneas reales y sus etiquetas en el inicio de cada línea
             (grid.rowsLines || []).forEach(r => {
                 L.polyline(r.coords, { color: '#e9d5ff', weight: 1.5, opacity: 0.65, dashArray: '4,4' }).addTo(gridLayer);
+                if (r.coords && r.coords.length > 0) {
+                    L.marker(r.coords[0], {
+                        interactive: false,
+                        icon: L.divIcon({ className: '', html: `<div class="grid-axis-label grid-axis-row">${r.label}</div>`, iconSize: [20, 16], iconAnchor: [10, 8] })
+                    }).addTo(gridLayer);
+                }
             });
             (grid.colsLines || []).forEach(c => {
                 L.polyline(c.coords, { color: '#fde68a', weight: 1.5, opacity: 0.65, dashArray: '4,4' }).addTo(gridLayer);
+                if (c.coords && c.coords.length > 0) {
+                    L.marker(c.coords[0], {
+                        interactive: false,
+                        icon: L.divIcon({ className: '', html: `<div class="grid-axis-label grid-axis-col">${c.label}</div>`, iconSize: [22, 16], iconAnchor: [11, 8] })
+                    }).addTo(gridLayer);
+                }
             });
         } else {
-            // Dibujar líneas rectas (malla 3 puntos)
+            // Dibujar líneas rectas (malla 3 puntos) y sus etiquetas discretas
             for (let r = 0; r < grid.rows; r++) {
                 const rowPts = gridTrees.filter(t => t.rowIdx === r).sort((a, b) => a.colIdx - b.colIdx).map(t => [t.lat, t.lng]);
                 if (rowPts.length > 1) {
                     L.polyline(rowPts, { color: '#ffffff', weight: 1, opacity: 0.45, dashArray: '3,3' }).addTo(gridLayer);
+                }
+                if (rowPts.length > 0) {
+                    L.marker(rowPts[0], {
+                        interactive: false,
+                        icon: L.divIcon({ className: '', html: `<div class="grid-axis-label grid-axis-row">${indexToLetters(r)}</div>`, iconSize: [20, 16], iconAnchor: [18, 8] })
+                    }).addTo(gridLayer);
                 }
             }
             for (let c = 0; c < grid.cols; c++) {
@@ -580,7 +600,28 @@ function renderGridsOnMap() {
                 if (colPts.length > 1) {
                     L.polyline(colPts, { color: '#ffffff', weight: 1, opacity: 0.45, dashArray: '3,3' }).addTo(gridLayer);
                 }
+                if (colPts.length > 0) {
+                    L.marker(colPts[0], {
+                        interactive: false,
+                        icon: L.divIcon({ className: '', html: `<div class="grid-axis-label grid-axis-col">${c + 1}</div>`, iconSize: [22, 16], iconAnchor: [11, 18] })
+                    }).addTo(gridLayer);
+                }
             }
+        }
+
+        // Etiqueta discreta con el nombre de la malla en la parte superior central
+        if (gridTrees.length > 0) {
+            const maxLat = Math.max(...gridTrees.map(t => t.lat));
+            const avgLng = gridTrees.reduce((s, t) => s + t.lng, 0) / gridTrees.length;
+            L.marker([maxLat, avgLng], {
+                interactive: false,
+                icon: L.divIcon({
+                    className: '',
+                    html: `<div class="grid-name-label">${grid.name}</div>`,
+                    iconSize: [120, 20],
+                    iconAnchor: [60, 24]
+                })
+            }).addTo(gridLayer);
         }
 
         // Dibujar cada intersección (árbol)
@@ -671,12 +712,18 @@ function openTreeModal(treeId) {
 
     renderTreeHistory(tree);
     renderUnlinkedEvaluations(tree);
+    updateTreeChartCategorySelect();
+    switchTreeModalTab('info');
 
     modal.classList.remove('hidden');
 }
 
 function closeTreeModal() {
     document.getElementById('treeModal').classList.add('hidden');
+    if (treeChartInstance) {
+        treeChartInstance.destroy();
+        treeChartInstance = null;
+    }
     selectedTreeId = null;
 }
 
@@ -685,6 +732,7 @@ function setTreeStatus(newStatus) {
     if (!tree) return;
     tree.status = newStatus;
     saveData();
+    renderZonesOnMap(); // Refrescar puntos rojos si es necesario
     renderGridsOnMap();
     openTreeModal(tree.id);
     showToast(newStatus === 'active' ? `✅ Árbol ${tree.code} activo` : `⭕ Árbol ${tree.code} marcado como vacío`);
@@ -779,6 +827,7 @@ function linkPastEvaluation() {
         if (tree.zoneId && tree.zoneId !== 'unknown') ev.zoneId = tree.zoneId;
         if (tree.status === 'pending') tree.status = 'active';
         saveData();
+        renderZonesOnMap(); // Refrescar puntos rojos de evaluaciones libres
         renderGridsOnMap();
         openTreeModal(tree.id);
         showToast("✅ Evaluación vinculada al árbol " + tree.code);
@@ -790,6 +839,8 @@ function unlinkEvaluation(evalId) {
     if (ev) {
         ev.treeId = null;
         saveData();
+        renderZonesOnMap(); // Refrescar puntos rojos de evaluaciones libres
+        renderGridsOnMap();
         openTreeModal(selectedTreeId);
         showToast("Evaluación desvinculada");
     }
@@ -823,6 +874,576 @@ function autoLinkPastEvaluations(gridId) {
     });
 
     saveData();
+    renderZonesOnMap(); // Refrescar puntos rojos de evaluaciones libres
     renderGridsOnMap();
     showToast(`✅ Se vincularon ${linkedCount} evaluaciones pasadas`);
+}
+
+// =========================================================
+// EXPORTACIÓN DE MAPA EN ALTÍSIMA RESOLUCIÓN (BANNERS HD)
+// =========================================================
+function latLngToWorldPx(lat, lng, zoom) {
+    const scale = 256 * Math.pow(2, zoom);
+    const x = ((lng + 180) / 360) * scale;
+    const sinLat = Math.sin(lat * Math.PI / 180);
+    const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+    return { x, y };
+}
+
+function loadTileImage(url) {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = url;
+    });
+}
+
+async function exportZoneBanner(targetZoneId = 'all') {
+    const zonesToExport = targetZoneId === 'all'
+        ? appData.zones
+        : appData.zones.filter(z => z.id === targetZoneId);
+
+    const gridsToExport = targetZoneId === 'all'
+        ? appData.grids
+        : appData.grids.filter(g => g.zoneId === targetZoneId || appData.trees.some(t => t.gridId === g.id && t.zoneId === targetZoneId));
+
+    // Recolectar todas las coordenadas para calcular el encuadre exacto
+    let allPts = [];
+    zonesToExport.forEach(z => (z.polygon || []).forEach(p => allPts.push(p)));
+    gridsToExport.forEach(g => {
+        appData.trees.filter(t => t.gridId === g.id).forEach(t => allPts.push([t.lat, t.lng]));
+    });
+
+    if (allPts.length === 0) return showToast("No hay zonas ni mallas para exportar");
+
+    showToast("Generando mapa HD para banner... Esto puede tomar unos segundos.");
+
+    const minLat = Math.min(...allPts.map(p => p[0]));
+    const maxLat = Math.max(...allPts.map(p => p[0]));
+    const minLng = Math.min(...allPts.map(p => p[1]));
+    const maxLng = Math.max(...allPts.map(p => p[1]));
+
+    // Elegir el zoom satelital más alto posible (19) que quepa en ~3600px de ancho
+    const TARGET_WIDTH = 3600;
+    let zoom = 19;
+    while (zoom > 13) {
+        const nw = latLngToWorldPx(maxLat, minLng, zoom);
+        const se = latLngToWorldPx(minLat, maxLng, zoom);
+        if ((se.x - nw.x) <= TARGET_WIDTH * 1.15) break;
+        zoom--;
+    }
+
+    const nw = latLngToWorldPx(maxLat, minLng, zoom);
+    const se = latLngToWorldPx(minLat, maxLng, zoom);
+    const padPx = Math.max(120, Math.round((se.x - nw.x) * 0.08));
+
+    const minX = nw.x - padPx;
+    const maxX = se.x + padPx;
+    const minY = nw.y - padPx;
+    const maxY = se.y + padPx;
+
+    const mapW = Math.max(1200, Math.round(maxX - minX));
+    const mapH = Math.max(800, Math.round(maxY - minY));
+    const scaleFactor = mapW > TARGET_WIDTH ? TARGET_WIDTH / mapW : 1;
+
+    const canvasW = Math.round(mapW * scaleFactor);
+    const headerH = 110;
+    const canvasH = Math.round(mapH * scaleFactor) + headerH;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = canvasW;
+    canvas.height = canvasH;
+    const ctx = canvas.getContext('2d');
+
+    // Fondo y cabecera de impresión
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, canvasW, canvasH);
+
+    // 1. Descargar y dibujar mosaicos satelitales de Esri (World Imagery)
+    const tileMinX = Math.floor(minX / 256);
+    const tileMaxX = Math.floor(maxX / 256);
+    const tileMinY = Math.floor(minY / 256);
+    const tileMaxY = Math.floor(maxY / 256);
+
+    const tilePromises = [];
+    for (let tx = tileMinX; tx <= tileMaxX; tx++) {
+        for (let ty = tileMinY; ty <= tileMaxY; ty++) {
+            const url = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${ty}/${tx}`;
+            tilePromises.push(loadTileImage(url).then(img => ({ img, tx, ty })));
+        }
+    }
+    const tiles = await Promise.all(tilePromises);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, headerH, canvasW, canvasH - headerH);
+    ctx.clip();
+
+    tiles.forEach(({ img, tx, ty }) => {
+        if (!img) return;
+        const dx = (tx * 256 - minX) * scaleFactor;
+        const dy = headerH + (ty * 256 - minY) * scaleFactor;
+        const dSize = 256 * scaleFactor + 0.5;
+        ctx.drawImage(img, dx, dy, dSize, dSize);
+    });
+
+    const toCanvas = (lat, lng) => {
+        const p = latLngToWorldPx(lat, lng, zoom);
+        return {
+            x: (p.x - minX) * scaleFactor,
+            y: headerH + (p.y - minY) * scaleFactor
+        };
+    };
+
+    // 2. Dibujar Polígonos de Zonas
+    zonesToExport.forEach(z => {
+        if (!z.polygon || z.polygon.length < 3) return;
+        ctx.beginPath();
+        z.polygon.forEach((pt, idx) => {
+            const c = toCanvas(pt[0], pt[1]);
+            if (idx === 0) ctx.moveTo(c.x, c.y);
+            else ctx.lineTo(c.x, c.y);
+        });
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.18)';
+        ctx.fill();
+        ctx.lineWidth = Math.max(4, canvasW * 0.0018);
+        ctx.strokeStyle = '#10b981';
+        ctx.stroke();
+
+        // Nombre de la zona
+        const avgLat = z.polygon.reduce((s, p) => s + p[0], 0) / z.polygon.length;
+        const avgLng = z.polygon.reduce((s, p) => s + p[1], 0) / z.polygon.length;
+        const center = toCanvas(avgLat, avgLng);
+        drawBannerLabel(ctx, z.name.toUpperCase(), center.x, center.y, '#065f46', '#ffffff', 26);
+    });
+
+    // 3. Dibujar Mallas, Líneas, Letras de Filas, Números de Columnas y Árboles
+    gridsToExport.forEach(grid => {
+        const gridTrees = appData.trees.filter(t => t.gridId === grid.id);
+
+        const drawLine = (coords, color, label, labelColor) => {
+            if (!coords || coords.length < 2) return;
+            ctx.beginPath();
+            coords.forEach((pt, i) => {
+                const c = toCanvas(pt[0], pt[1]);
+                if (i === 0) ctx.moveTo(c.x, c.y);
+                else ctx.lineTo(c.x, c.y);
+            });
+            ctx.strokeStyle = color;
+            ctx.lineWidth = Math.max(2, canvasW * 0.0008);
+            ctx.setLineDash([8, 6]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            const start = toCanvas(coords[0][0], coords[0][1]);
+            drawBannerLabel(ctx, label, start.x, start.y, 'rgba(15,23,42,0.85)', labelColor, 18);
+        };
+
+        if (grid.type === 'irregular') {
+            (grid.rowsLines || []).forEach(r => drawLine(r.coords, 'rgba(233,213,255,0.8)', r.label, '#e9d5ff'));
+            (grid.colsLines || []).forEach(c => drawLine(c.coords, 'rgba(253,230,138,0.8)', c.label, '#fde68a'));
+        } else {
+            for (let r = 0; r < grid.rows; r++) {
+                const pts = gridTrees.filter(t => t.rowIdx === r).sort((a, b) => a.colIdx - b.colIdx).map(t => [t.lat, t.lng]);
+                drawLine(pts, 'rgba(255,255,255,0.65)', indexToLetters(r), '#e9d5ff');
+            }
+            for (let c = 0; c < grid.cols; c++) {
+                const pts = gridTrees.filter(t => t.colIdx === c).sort((a, b) => a.rowIdx - b.rowIdx).map(t => [t.lat, t.lng]);
+                drawLine(pts, 'rgba(255,255,255,0.65)', String(c + 1), '#fde68a');
+            }
+        }
+
+        // Puntos de árboles
+        gridTrees.forEach(tree => {
+            const p = toCanvas(tree.lat, tree.lng);
+            ctx.beginPath();
+            const rad = tree.status === 'active' ? 9 : (tree.status === 'empty' ? 5 : 7);
+            ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+            ctx.fillStyle = tree.status === 'active' ? '#10b981' : (tree.status === 'empty' ? '#64748b' : '#f59e0b');
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+        });
+
+        // Nombre de la malla
+        if (gridTrees.length > 0) {
+            const maxLatG = Math.max(...gridTrees.map(t => t.lat));
+            const avgLngG = gridTrees.reduce((s, t) => s + t.lng, 0) / gridTrees.length;
+            const pos = toCanvas(maxLatG, avgLngG);
+            drawBannerLabel(ctx, grid.name.toUpperCase(), pos.x, pos.y - 26, '#312e81', '#ffffff', 22);
+        }
+    });
+
+    ctx.restore();
+
+    // 4. Cabecera superior con título, fecha y leyenda
+    const titleName = targetZoneId === 'all' ? 'MAPA GENERAL DE SECTORES Y MALLAS' : `SECTOR: ${(zonesToExport[0]?.name || '').toUpperCase()}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 36px Inter, Arial, sans-serif';
+    ctx.fillText(`AGRISCOUT  |  ${titleName}`, 36, 52);
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 20px Inter, Arial, sans-serif';
+    ctx.fillText(`Generado: ${new Date().toLocaleDateString()}   •   Verde: Árbol Confirmado   •   Amarillo: Pendiente   •   Gris: Vacío`, 36, 88);
+
+    // 5. Descargar PNG en máxima calidad
+    const safeName = (targetZoneId === 'all' ? 'Todas_las_Zonas' : (zonesToExport[0]?.name || 'Zona')).replace(/\s+/g, '_');
+    const link = document.createElement('a');
+    link.download = `AgriScout_Banner_HD_${safeName}_${new Date().toISOString().split('T')[0]}.png`;
+    link.href = canvas.toDataURL('image/png', 1.0);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    showToast("✅ Banner HD descargado correctamente");
+}
+
+function drawBannerLabel(ctx, text, x, y, bgColor, textColor, fontSize = 18) {
+    ctx.font = `bold ${fontSize}px Inter, Arial, sans-serif`;
+    const metrics = ctx.measureText(text);
+    const padX = 8, padY = 4;
+    const w = metrics.width + padX * 2;
+    const h = fontSize + padY * 2;
+
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(x - w / 2, y - h / 2, w, h);
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x - w / 2, y - h / 2, w, h);
+
+    ctx.fillStyle = textColor;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y + 1);
+    ctx.textAlign = 'start';
+    ctx.textBaseline = 'alphabetic';
+}
+
+// =========================================================
+// REPORTE DE EVOLUCIÓN INDIVIDUAL POR ÁRBOL (HOJA DE VIDA)
+// =========================================================
+function switchTreeModalTab(tab) {
+    const tabInfo = document.getElementById('treeTabInfo');
+    const tabChart = document.getElementById('treeTabChart');
+    const btnInfo = document.getElementById('btnTreeTabInfo');
+    const btnChart = document.getElementById('btnTreeTabChart');
+
+    if (tab === 'chart') {
+        tabInfo.classList.add('hidden');
+        tabChart.classList.remove('hidden');
+        btnChart.className = 'flex-1 py-1.5 rounded text-xs font-bold bg-purple-600 text-white shadow';
+        btnInfo.className = 'flex-1 py-1.5 rounded text-xs font-bold text-slate-600 hover:bg-slate-200';
+        generateTreeEvolutionChart();
+    } else {
+        tabChart.classList.add('hidden');
+        tabInfo.classList.remove('hidden');
+        btnInfo.className = 'flex-1 py-1.5 rounded text-xs font-bold bg-indigo-600 text-white shadow';
+        btnChart.className = 'flex-1 py-1.5 rounded text-xs font-bold text-slate-600 hover:bg-slate-200';
+    }
+}
+
+function updateTreeChartCategorySelect() {
+    const catSelect = document.getElementById('treeChartCategorySelect');
+    if (!catSelect) return;
+    catSelect.innerHTML = '';
+    appData.categories.forEach(cat => {
+        if (cat.items && cat.items.length > 0) {
+            catSelect.innerHTML += `<option value="${cat.id}">${cat.name}</option>`;
+        }
+    });
+    updateTreeChartItemSelect();
+}
+
+function updateTreeChartItemSelect() {
+    const catId = document.getElementById('treeChartCategorySelect')?.value;
+    const itemSelect = document.getElementById('treeChartItemSelect');
+    if (!itemSelect) return;
+    itemSelect.innerHTML = '';
+
+    const cat = appData.categories.find(c => c.id === catId);
+    if (cat && cat.items) {
+        cat.items.forEach(item => {
+            const labelType = item.type === 'cuantitativa' ? '(Valor Numérico)' : '(Nivel 0-4)';
+            itemSelect.innerHTML += `<option value="${item.id}">${item.name} ${labelType}</option>`;
+        });
+    }
+
+    const tabChart = document.getElementById('treeTabChart');
+    if (tabChart && !tabChart.classList.contains('hidden')) {
+        generateTreeEvolutionChart();
+    }
+}
+
+function clearTreeChartDates() {
+    const startEl = document.getElementById('treeChartDateStart');
+    const endEl = document.getElementById('treeChartDateEnd');
+    if (startEl) startEl.value = '';
+    if (endEl) endEl.value = '';
+    generateTreeEvolutionChart();
+}
+
+function generateTreeEvolutionChart() {
+    if (!selectedTreeId) return;
+    const tree = appData.trees.find(t => t.id === selectedTreeId);
+    if (!tree) return;
+
+    const catId = document.getElementById('treeChartCategorySelect')?.value;
+    const itemId = document.getElementById('treeChartItemSelect')?.value;
+    if (!catId || !itemId) return;
+
+    const cat = appData.categories.find(c => c.id === catId);
+    const item = cat?.items.find(i => i.id === itemId);
+    if (!item) return;
+
+    const isQuant = item.type === 'cuantitativa';
+    const dateStart = document.getElementById('treeChartDateStart')?.value;
+    const dateEnd = document.getElementById('treeChartDateEnd')?.value;
+
+    // Filtrar evaluaciones pertenecientes únicamente a este árbol
+    let evals = appData.evaluations.filter(ev => ev.treeId === tree.id);
+    if (dateStart) {
+        const dStart = new Date(dateStart + 'T00:00:00');
+        evals = evals.filter(e => new Date(e.timestamp) >= dStart);
+    }
+    if (dateEnd) {
+        const dEnd = new Date(dateEnd + 'T23:59:59');
+        evals = evals.filter(e => new Date(e.timestamp) <= dEnd);
+    }
+
+    evals.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+
+    const noDataEl = document.getElementById('treeChartNoDataMsg');
+    const canvasWrapper = document.getElementById('treeChartCanvasWrapper');
+    const summaryEl = document.getElementById('treeChartEvolutionSummary');
+
+    document.getElementById('treeChartTitle').textContent = `${tree.code} — ${item.name}`;
+    document.getElementById('treeChartSubtitle').textContent = isQuant
+        ? 'Evolución de Valor Numérico'
+        : 'Evolución de Intensidad (0 = Ausencia, 1 a 4 = Nivel)';
+
+    if (evals.length === 0) {
+        noDataEl.classList.remove('hidden');
+        canvasWrapper.classList.add('hidden');
+        summaryEl.classList.add('hidden');
+        if (treeChartInstance) { treeChartInstance.destroy(); treeChartInstance = null; }
+        return;
+    }
+
+    noDataEl.classList.add('hidden');
+    canvasWrapper.classList.remove('hidden');
+
+    // Construir serie cronológica con número de semana y fecha exacta
+    const points = evals.map(ev => {
+        const d = new Date(ev.timestamp);
+        const [, weekNum] = typeof getWeekNumber === 'function' ? getWeekNumber(d) : [d.getFullYear(), ''];
+        const dateStr = d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short' });
+        const label = weekNum ? `Sem ${weekNum}\n(${dateStr})` : dateStr;
+
+        let val = 0;
+        if (ev.data && ev.data[itemId] && ev.data[itemId].presence) {
+            const parsed = parseFloat(ev.data[itemId].severity);
+            val = !isNaN(parsed) ? parsed : (isQuant ? 0 : 1);
+        }
+        return { label, value: val, sortKey: d.getTime() };
+    });
+
+    const labels = points.map(p => p.label);
+    const dataPoints = points.map(p => p.value);
+
+    // Cálculo de límites 3 Sigma (últimos 3 meses / 90 días)
+    let limits = null;
+    if (dataPoints.length >= 2) {
+        const latestTime = points[points.length - 1].sortKey;
+        const cutoffTime = latestTime - (90 * 24 * 60 * 60 * 1000);
+        const recent = points.filter(p => p.sortKey >= cutoffTime).map(p => p.value);
+        const basePoints = recent.length >= 2 ? recent : dataPoints;
+
+        const mean = basePoints.reduce((acc, v) => acc + v, 0) / basePoints.length;
+        const variance = basePoints.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / basePoints.length;
+        const stdDev = Math.sqrt(variance);
+
+        const upperLimit = isQuant ? (mean + 3 * stdDev) : Math.min(4, mean + 3 * stdDev);
+        const lowerLimit = Math.max(0, mean - 3 * stdDev);
+
+        limits = { mean, stdDev, upperLimit, lowerLimit, countUsed: basePoints.length };
+    }
+
+    if (treeChartInstance) treeChartInstance.destroy();
+    const ctx = document.getElementById('treeEvolutionChart').getContext('2d');
+
+    const datasets = [{
+        label: isQuant ? 'Valor Registrado' : 'Nivel de Severidad',
+        data: dataPoints,
+        borderColor: '#7e22ce',
+        backgroundColor: 'rgba(126, 34, 206, 0.12)',
+        borderWidth: 2.5,
+        pointBackgroundColor: '#ffffff',
+        pointBorderColor: '#7e22ce',
+        pointBorderWidth: 2,
+        pointRadius: 5,
+        pointHoverRadius: 7,
+        fill: true,
+        tension: 0.25
+    }];
+
+    if (limits) {
+        datasets.push({
+            label: `LSC (+3σ): ${limits.upperLimit.toFixed(1)}`,
+            data: new Array(dataPoints.length).fill(parseFloat(limits.upperLimit.toFixed(2))),
+            borderColor: '#ef4444',
+            borderWidth: 1.5,
+            borderDash: [5, 5],
+            pointRadius: 0,
+            fill: false
+        });
+        datasets.push({
+            label: `LIC (-3σ): ${limits.lowerLimit.toFixed(1)}`,
+            data: new Array(dataPoints.length).fill(parseFloat(limits.lowerLimit.toFixed(2))),
+            borderColor: '#f59e0b',
+            borderWidth: 1.5,
+            borderDash: [5, 5],
+            pointRadius: 0,
+            fill: false
+        });
+    }
+
+    treeChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: { labels, datasets },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'bottom',
+                    labels: { boxWidth: 12, font: { size: 10, weight: 'bold' } }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            if (context.datasetIndex === 0 && context.parsed.y !== null) {
+                                const v = context.parsed.y;
+                                if (!isQuant) {
+                                    if (v === 0) return 'Ausencia (0)';
+                                    const desc = item.labels && item.labels[v] ? ` - ${item.labels[v]}` : '';
+                                    return `Nivel ${v}${desc}`;
+                                }
+                                return `Valor: ${v}`;
+                            }
+                            return context.dataset.label || '';
+                        }
+                    }
+                }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    max: isQuant ? undefined : 4,
+                    ticks: isQuant ? {} : { stepSize: 1 },
+                    grid: { color: '#f1f5f9' }
+                },
+                x: {
+                    ticks: { font: { size: 10 }, maxRotation: 45, minRotation: 45 },
+                    grid: { display: false }
+                }
+            }
+        }
+    });
+
+    renderTreeChartEvolutionSummary(dataPoints, points, isQuant, limits);
+}
+
+function renderTreeChartEvolutionSummary(dataPoints, points, isQuant, limits) {
+    const container = document.getElementById('treeChartEvolutionSummary');
+    if (!container) return;
+
+    container.classList.remove('hidden');
+
+    if (dataPoints.length < 2 || !limits) {
+        container.innerHTML = `
+            <div class="p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-center text-[11px] font-bold text-slate-500">
+                <i class="fa-solid fa-circle-info mr-1"></i>
+                Se necesitan al menos 2 evaluaciones en este árbol para calcular la tendencia y límites (3σ).
+            </div>`;
+        return;
+    }
+
+    const currentVal = dataPoints[dataPoints.length - 1];
+    const prevVal = dataPoints[dataPoints.length - 2];
+    const diff = currentVal - prevVal;
+
+    let pctText = '0.0%';
+    if (prevVal === 0) pctText = currentVal > 0 ? '+100%' : '0.0%';
+    else pctText = (diff > 0 ? '+' : '') + ((diff / prevVal) * 100).toFixed(1) + '%';
+
+    const { mean, upperLimit, lowerLimit, countUsed } = limits;
+
+    let historyBadge = '';
+    if (currentVal > upperLimit) {
+        historyBadge = `<div class="mt-2 p-1.5 rounded bg-white/75 border border-current text-[11px] font-bold text-center"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Supera límite superior LSC (${upperLimit.toFixed(1)})</div>`;
+    } else if (currentVal < lowerLimit) {
+        historyBadge = `<div class="mt-2 p-1.5 rounded bg-white/75 border border-current text-[11px] font-bold text-center"><i class="fa-solid fa-circle-exclamation mr-1"></i>Bajo límite inferior LIC (${lowerLimit.toFixed(1)})</div>`;
+    } else {
+        historyBadge = `<div class="mt-2 p-1.5 rounded bg-white/75 border border-slate-300 text-slate-700 text-[11px] font-semibold text-center"><i class="fa-solid fa-check-circle text-emerald-600 mr-1"></i>Dentro de control 3σ (${lowerLimit.toFixed(1)} - ${upperLimit.toFixed(1)})</div>`;
+    }
+
+    let cardStyle = 'bg-slate-50 border-slate-300 text-slate-700';
+    let iconHTML = '<i class="fa-solid fa-minus text-lg"></i>';
+    let statusLabel = 'Sin cambios respecto a la evaluación anterior';
+
+    if (diff > 0) {
+        cardStyle = 'bg-emerald-50 border-emerald-400 text-emerald-800';
+        iconHTML = '<i class="fa-solid fa-arrow-up text-lg"></i>';
+        statusLabel = 'Incremento respecto a la evaluación anterior';
+    } else if (diff < 0) {
+        cardStyle = 'bg-red-50 border-red-400 text-red-800';
+        iconHTML = '<i class="fa-solid fa-arrow-down text-lg"></i>';
+        statusLabel = 'Disminución respecto a la evaluación anterior';
+    }
+
+    const prevLabel = points[points.length - 2].label.replace('\n', ' ');
+    const currLabel = points[points.length - 1].label.replace('\n', ' ');
+
+    container.innerHTML = `
+        <div class="p-3 rounded-xl border-2 shadow-sm ${cardStyle}">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-full bg-white/80 flex items-center justify-center shadow-sm shrink-0">
+                        ${iconHTML}
+                    </div>
+                    <div>
+                        <p class="text-[10px] font-bold uppercase opacity-80 leading-tight">${statusLabel}</p>
+                        <p class="text-xl font-black">${pctText}</p>
+                    </div>
+                </div>
+                <div class="text-right text-[11px] font-semibold opacity-90">
+                    <div>Ant (${prevLabel}): <b>${prevVal}</b></div>
+                    <div>Act (${currLabel}): <b>${currentVal}</b></div>
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 mt-2 pt-2 border-t border-current/20 text-center text-[11px]">
+                <div class="bg-white/60 rounded p-1">
+                    <span class="block text-[9px] uppercase opacity-75 font-bold">LIC (-3σ)</span>
+                    <span class="font-black">${lowerLimit.toFixed(1)}</span>
+                </div>
+                <div class="bg-white/60 rounded p-1">
+                    <span class="block text-[9px] uppercase opacity-75 font-bold">Prom (3m)</span>
+                    <span class="font-black">${mean.toFixed(1)}</span>
+                </div>
+                <div class="bg-white/60 rounded p-1">
+                    <span class="block text-[9px] uppercase opacity-75 font-bold">LSC (+3σ)</span>
+                    <span class="font-black">${upperLimit.toFixed(1)}</span>
+                </div>
+            </div>
+            ${historyBadge}
+            <p class="text-[9px] text-center opacity-70 mt-1.5 font-medium">
+                Base estadística del árbol: últimos 3 meses (${countUsed} evaluaciones)
+            </p>
+        </div>
+    `;
 }
