@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agriscout-cache-v5'; // v5 para mallas de árboles (grids) y árboles individuales
+const CACHE_NAME = 'agriscout-cache-v6'; // v6 para malla irregular con Turf.js offline
 const urlsToCache = [
     './',
     './index.html',
@@ -10,7 +10,8 @@ const urlsToCache = [
     './js/config.js',
     './js/evaluation.js',
     './js/reports.js',
-    './js/main.js'
+    './js/main.js',
+    'https://unpkg.com/@turf/turf@6/turf.min.js'
 ];
 
 self.addEventListener('install', event => {

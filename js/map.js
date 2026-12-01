@@ -52,6 +52,7 @@ function startGPS() {
                     userMarker.setLatLng([currentLocation.lat, currentLocation.lng]);
                 }
                 statusEl.innerHTML = `<i class="fa-solid fa-satellite-dish text-green-500"></i> GPS Activo (Prec. ${Math.round(currentLocation.acc)}m)`;
+                if (typeof onGpsUpdateForGrid === 'function') onGpsUpdateForGrid(currentLocation);
             },
             (error) => {
                 document.getElementById('retryGpsBtn').classList.remove('hidden');
