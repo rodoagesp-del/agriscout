@@ -4,8 +4,8 @@
 
 const CLOUD_API_URL = 'https://script.google.com/macros/s/AKfycbwV9SCFQRwjDp4t5MigLgXrstAAfcObkJRfsN3CaI6ZYr2XKbwdN-b2dblpwx53kTVf/exec';
 
-let appData = { zones: [], categories: [], evaluations: [], treeTypes: [] };
-let map, userMarker, drawnItems = L.featureGroup(), drawingMarkers = L.featureGroup();
+let appData = { zones: [], categories: [], evaluations: [], treeTypes: [], grids: [], trees: [] };
+let map, userMarker, drawnItems = L.featureGroup(), drawingMarkers = L.featureGroup(), gridLayer = L.featureGroup();
 let currentDrawingPoints = [], drawingPolygonLine;
 let currentLocation = null, currentEvaluation = null;
 let currentReportView = 'visual'; // 'visual', 'table' o 'chart'
@@ -20,6 +20,8 @@ function loadData() {
         if (!appData.categories) appData.categories = [];
         if (!appData.evaluations) appData.evaluations = [];
         if (!appData.treeTypes) appData.treeTypes = [];
+        if (!appData.grids) appData.grids = [];
+        if (!appData.trees) appData.trees = [];
 
         // BACKWARD COMPATIBILITY: Agregar 'labels' (niveles 1 a 4) a items antiguos que no lo tengan
         appData.categories.forEach(cat => {
@@ -77,6 +79,8 @@ function importBackup(event) {
             if (importedData && importedData.zones && importedData.categories && importedData.evaluations) {
                 if (confirm("⚠️ ¿Estás seguro de cargar esta copia? Sobrescribirá TODOS los datos actuales de este dispositivo con los del archivo.")) {
                     appData = importedData;
+                    if (!appData.grids) appData.grids = [];
+                    if (!appData.trees) appData.trees = [];
                     saveData();
                     alert("¡Datos restaurados con éxito! La aplicación se recargará para aplicar los cambios.");
                     location.reload();
@@ -132,6 +136,8 @@ async function downloadFromCloud() {
         if (data && data.zones && data.categories) {
             if (confirm("⚠️ ¡Atención! Estás a punto de reemplazar la información de este dispositivo con la de la nube. ¿Continuar?")) {
                 appData = data;
+                if (!appData.grids) appData.grids = [];
+                if (!appData.trees) appData.trees = [];
                 saveData();
                 alert("Sincronización completada. La página se actualizará.");
                 location.reload();

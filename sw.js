@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agriscout-cache-v4'; // v4 para límites 3 sigma (últimos 3 meses) y líneas
+const CACHE_NAME = 'agriscout-cache-v5'; // v5 para mallas de árboles (grids) y árboles individuales
 const urlsToCache = [
     './',
     './index.html',
@@ -6,6 +6,7 @@ const urlsToCache = [
     './js/data.js',
     './js/ui.js',
     './js/map.js',
+    './js/grid.js',
     './js/config.js',
     './js/evaluation.js',
     './js/reports.js',
@@ -16,10 +17,26 @@ self.addEventListener('install', event => {
     event.waitUntil(
         caches.open(CACHE_NAME).then(cache => cache.addAll(urlsToCache))
     );
+    self.skipWaiting(); // Activa el nuevo SW inmediatamente sin esperar a que se cierren las pestañas
 });
 
 self.addEventListener('fetch', event => {
     event.respondWith(
         caches.match(event.request).then(response => response || fetch(event.request))
+    );
+});
+
+self.addEventListener('activate', event => {
+    event.waitUntil(
+        caches.keys().then(cacheNames => {
+            return Promise.all(
+                cacheNames.map(cacheName => {
+                    if (cacheName !== CACHE_NAME) {
+                        console.log('Eliminando caché antiguo:', cacheName);
+                        return caches.delete(cacheName);
+                    }
+                })
+            );
+        }).then(() => self.clients.claim()) // Toma control de las pestañas abiertas
     );
 });

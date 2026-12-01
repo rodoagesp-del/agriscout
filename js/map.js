@@ -21,7 +21,9 @@ function initMap() {
 
     map.addLayer(drawnItems);
     map.addLayer(drawingMarkers);
+    map.addLayer(gridLayer);
     renderZonesOnMap();
+    if (typeof renderGridsOnMap === 'function') renderGridsOnMap();
     startGPS();
 }
 
@@ -71,13 +73,11 @@ function renderZonesOnMap() {
 
     appData.zones.forEach(zone => {
         if (zone.polygon && zone.polygon.length > 2) {
-            // ✅ MODIFICADO: Se añade zoneId al options para poder encontrarlo después
             L.polygon(zone.polygon, {
                 color: '#10b981', fillColor: '#10b981', fillOpacity: 0.2, weight: 3, zoneId: zone.id
             }).addTo(drawnItems).bindPopup(`<b>Sector: ${zone.name}</b>`);
         }
 
-        // ✅ MODIFICADO: Se añade botón de editar junto al de eliminar
         listEl.innerHTML += `
         <li class="py-3 flex justify-between items-center border-b last:border-0">
             <div class="flex flex-col">
@@ -175,13 +175,11 @@ function deleteZone(id) {
     }
 }
 
-// ✅ NUEVA FUNCIÓN: Maneja la edición de vértices de zonas
 function toggleEditZone(id, btnElement) {
     const layer = drawnItems.getLayers().find(l => l.options.zoneId === id);
     if (!layer) return;
 
     if (layer.pm.enabled()) {
-        // Desactivar edición y guardar
         layer.pm.disable();
         const newCoords = layer.getLatLngs()[0].map(latlng => [latlng.lat, latlng.lng]);
         const zoneIndex = appData.zones.findIndex(z => z.id === id);
@@ -193,7 +191,6 @@ function toggleEditZone(id, btnElement) {
         btnElement.classList.replace('text-green-500', 'text-blue-500');
         btnElement.innerHTML = '<i class="fa-solid fa-pen-to-square"></i>';
     } else {
-        // Activar edición
         layer.pm.enable({ allowSelfIntersection: false });
         btnElement.classList.replace('text-blue-500', 'text-green-500');
         btnElement.innerHTML = '<i class="fa-solid fa-floppy-disk"></i>';

@@ -12,18 +12,24 @@ function isPointInPolygon(point, vs) {
     return inside;
 }
 
-function startEvaluation() {
-    if (!currentLocation) return showToast("Esperando señal GPS para ubicar el árbol...");
+function startEvaluation(preselectedTreeId = null) {
+    if (!currentLocation && !preselectedTreeId) return showToast("Esperando señal GPS para ubicar el árbol...");
 
-    const zone = appData.zones.find(z => isPointInPolygon([currentLocation.lat, currentLocation.lng], z.polygon));
+    const preTree = preselectedTreeId ? appData.trees.find(t => t.id === preselectedTreeId) : null;
+    const evalLat = preTree ? preTree.lat : currentLocation.lat;
+    const evalLng = preTree ? preTree.lng : currentLocation.lng;
+    const zone = preTree && preTree.zoneId !== 'unknown'
+        ? appData.zones.find(z => z.id === preTree.zoneId)
+        : appData.zones.find(z => isPointInPolygon([evalLat, evalLng], z.polygon));
 
     currentEvaluation = {
         id: 'eval_' + Date.now(),
         timestamp: new Date().toISOString(),
-        lat: currentLocation.lat,
-        lng: currentLocation.lng,
+        lat: evalLat,
+        lng: evalLng,
         zoneId: zone ? zone.id : 'unknown',
-        treeTypeId: null,
+        treeTypeId: preTree ? preTree.treeTypeId : null,
+        treeId: preTree ? preTree.id : null,
         data: {}
     };
 
@@ -32,14 +38,35 @@ function startEvaluation() {
     document.getElementById('evalZoneName').innerHTML = zone
         ? `Sector: <span class="text-emerald-600 font-black">${zone.name}</span>`
         : '<span class="text-red-500 font-bold">Fuera de los sectores</span>';
-    document.getElementById('evalCoords').textContent = `Lat: ${currentLocation.lat.toFixed(5)}, Lng: ${currentLocation.lng.toFixed(5)}`;
+    document.getElementById('evalCoords').textContent = `Lat: ${evalLat.toFixed(5)}, Lng: ${evalLng.toFixed(5)}`;
+
+    // Llenado del selector de árbol de malla
+    const gtContainer = document.getElementById('evalGridTreeContainer');
+    const gtSelect = document.getElementById('evalGridTreeSelect');
+    if (gtContainer && appData.trees && appData.trees.length > 0) {
+        const activeTrees = appData.trees.filter(t => t.status !== 'empty')
+            .map(t => ({ t, d: getDistanceMeters(evalLat, evalLng, t.lat, t.lng) }))
+            .sort((a, b) => a.d - b.d)
+            .slice(0, 40);
+
+        gtSelect.innerHTML = '<option value="">-- Ninguno (Muestreo libre) --</option>';
+        activeTrees.forEach(({ t, d }) => {
+            const gName = appData.grids.find(g => g.id === t.gridId)?.name || '';
+            const selected = (preTree && preTree.id === t.id) ? 'selected' : '';
+            gtSelect.innerHTML += `<option value="${t.id}" ${selected}>${t.code} (${gName}) - a ${Math.round(d)}m</option>`;
+        });
+        gtContainer.classList.remove('hidden');
+    } else if (gtContainer) {
+        gtContainer.classList.add('hidden');
+    }
 
     const ttContainer = document.getElementById('evalTreeTypeContainer');
     const ttSelect = document.getElementById('evalTreeTypeSelect');
     if (appData.treeTypes && appData.treeTypes.length > 0) {
         ttSelect.innerHTML = '<option value="">-- No especificado --</option>';
         appData.treeTypes.forEach(tt => {
-            ttSelect.innerHTML += `<option value="${tt.id}">${tt.name}</option>`;
+            const selected = (preTree && preTree.treeTypeId === tt.id) ? 'selected' : '';
+            ttSelect.innerHTML += `<option value="${tt.id}" ${selected}>${tt.name}</option>`;
         });
         ttContainer.classList.remove('hidden');
     } else {
@@ -142,8 +169,15 @@ function cancelEvaluation() {
     document.getElementById('evaluationForm').classList.add('hidden');
 }
 
-// ✅ MODIFICADA: Validación flexible con advertencia para campos vacíos
 function saveEvaluation() {
+    // Capturar árbol de malla seleccionado
+    const gtSelect = document.getElementById('evalGridTreeSelect');
+    if (gtSelect && gtSelect.value) {
+        currentEvaluation.treeId = gtSelect.value;
+        const linkedTree = appData.trees.find(t => t.id === gtSelect.value);
+        if (linkedTree && linkedTree.status === 'pending') linkedTree.status = 'active';
+    }
+
     if (appData.treeTypes && appData.treeTypes.length > 0) {
         const selectedType = document.getElementById('evalTreeTypeSelect').value;
         currentEvaluation.treeTypeId = selectedType !== "" ? selectedType : null;
@@ -163,7 +197,6 @@ function saveEvaluation() {
     if (formIncompleto) {
         const confirmacion = confirm("⚠️ Tienes ítems sin marcar.\n\nTodo lo que no hayas marcado se registrará automáticamente como AUSENCIA (0).\n\n¿Deseas confirmar y guardar ahora, o cancelar para revisar?");
         
-        // Si el usuario cancela, detenemos el guardado para que siga evaluando
         if (!confirmacion) {
             return; 
         }
