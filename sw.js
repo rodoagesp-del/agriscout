@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agriscout-cache-v8'; // v8 para reporte de evolución individual por árbol
+const CACHE_NAME = 'agriscout-cache-v9'; // v9 para marcado visual de árboles referenciales
 
 const urlsToCache = [
     './',
@@ -35,7 +35,9 @@ self.addEventListener('activate', event => {
                 cacheNames.map(cacheName => {
                     if (cacheName !== CACHE_NAME) {
                         console.log('Eliminando caché antiguo:', cacheName);
-                        return caches.delete(cacheName);
+                        return Promise.all([
+                            caches.delete(cacheName)
+                        ]);
                     }
                 })
             );

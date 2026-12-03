@@ -181,7 +181,8 @@ function saveGrid() {
                 lng: lng,
                 status: 'pending',
                 zoneId: detectedZone ? detectedZone.id : newGrid.zoneId,
-                treeTypeId: null
+                treeTypeId: null,
+                isReference: false
             });
         }
     }
@@ -493,7 +494,8 @@ function saveIrregularGrid() {
                     lng: lng,
                     status: 'pending',
                     zoneId: zId,
-                    treeTypeId: null
+                    treeTypeId: null,
+                    isReference: false
                 });
             }
         });
@@ -626,11 +628,20 @@ function renderGridsOnMap() {
 
         // Dibujar cada intersección (árbol)
         gridTrees.forEach(tree => {
+            const isRef = tree.isReference && tree.status !== 'empty';
             let fillColor = '#f59e0b';
+            let borderColor = '#ffffff';
             let radius = 5;
+            let weight = 1.5;
             let fillOpacity = 0.9;
 
-            if (tree.status === 'active') {
+            if (isRef) {
+                fillColor = '#ff007f';   // Fucsia neón muy llamativo
+                borderColor = '#fef08a'; // Borde amarillo brillante
+                radius = 8;
+                weight = 2.5;
+                fillOpacity = 1;
+            } else if (tree.status === 'active') {
                 fillColor = '#10b981';
                 radius = 6;
             } else if (tree.status === 'empty') {
@@ -640,14 +651,16 @@ function renderGridsOnMap() {
             }
 
             const marker = L.circleMarker([tree.lat, tree.lng], {
-                color: '#ffffff',
+                color: borderColor,
                 fillColor: fillColor,
                 radius: radius,
                 fillOpacity: fillOpacity,
-                weight: 1.5
+                weight: weight
             }).addTo(gridLayer);
 
-            marker.bindTooltip(tree.code, { direction: 'top', offset: [0, -5] });
+            if (isRef) marker.bringToFront();
+
+            marker.bindTooltip(isRef ? `⭐ ${tree.code}` : tree.code, { direction: 'top', offset: [0, -5] });
             marker.on('click', () => openTreeModal(tree.id));
         });
 
@@ -655,6 +668,7 @@ function renderGridsOnMap() {
         if (listEl) {
             const activeCount = gridTrees.filter(t => t.status === 'active').length;
             const emptyCount = gridTrees.filter(t => t.status === 'empty').length;
+            const refCount = gridTrees.filter(t => t.isReference && t.status !== 'empty').length;
             const zoneName = appData.zones.find(z => z.id === grid.zoneId)?.name || 'Sin campo asignado';
             const modeTag = grid.type === 'irregular' ? 'Líneas Reales' : `${grid.rows}x${grid.cols}`;
 
@@ -662,7 +676,7 @@ function renderGridsOnMap() {
             <li class="py-3 flex justify-between items-center border-b last:border-0">
                 <div class="flex flex-col">
                     <span class="font-bold text-slate-700">${grid.name} <span class="text-xs font-normal text-indigo-600">(${modeTag} | ${gridTrees.length} pts)</span></span>
-                    <span class="text-xs text-slate-500">Campo: ${zoneName} | Activos: ${activeCount} | Vacíos: ${emptyCount}</span>
+                    <span class="text-xs text-slate-500">Campo: ${zoneName} | Activos: ${activeCount} | Vacíos: ${emptyCount} | ⭐ Ref: ${refCount}</span>
                 </div>
                 <div class="flex gap-2">
                     <button onclick="autoLinkPastEvaluations('${grid.id}')" class="text-indigo-600 hover:bg-indigo-50 p-2 rounded transition" title="Auto-vincular evaluaciones cercanas (5m)"><i class="fa-solid fa-link"></i></button>
@@ -674,7 +688,7 @@ function renderGridsOnMap() {
 }
 
 // =========================================================
-// MODAL DE ÁRBOL INDIVIDUAL (SIN CAMBIOS DE LÓGICA)
+// MODAL DE ÁRBOL INDIVIDUAL
 // =========================================================
 function openTreeModal(treeId) {
     const tree = appData.trees.find(t => t.id === treeId);
@@ -710,6 +724,7 @@ function openTreeModal(treeId) {
         ttSel.innerHTML += `<option value="${tt.id}" ${tree.treeTypeId === tt.id ? 'selected' : ''}>${tt.name}</option>`;
     });
 
+    updateTreeRefButton(tree);
     renderTreeHistory(tree);
     renderUnlinkedEvaluations(tree);
     updateTreeChartCategorySelect();
@@ -732,12 +747,42 @@ function setTreeStatus(newStatus) {
     if (!tree) return;
     tree.status = newStatus;
     saveData();
-    renderZonesOnMap(); // Refrescar puntos rojos si es necesario
+    renderZonesOnMap();
     renderGridsOnMap();
     openTreeModal(tree.id);
     showToast(newStatus === 'active' ? `✅ Árbol ${tree.code} activo` : `⭕ Árbol ${tree.code} marcado como vacío`);
 }
 
+// =========================================================
+// ÁRBOLES REFERENCIALES ⭐
+// =========================================================
+function updateTreeRefButton(tree) {
+    const btn = document.getElementById('btnToggleTreeRef');
+    if (!btn) return;
+    if (tree.isReference) {
+        btn.className = 'w-full py-2 px-3 rounded-lg font-bold text-xs mb-3 border-2 border-pink-600 bg-pink-600 text-white shadow flex items-center justify-center gap-2 transition';
+        btn.innerHTML = '<i class="fa-solid fa-star text-yellow-300"></i> Árbol Referencial (Clic para desmarcar)';
+    } else {
+        btn.className = 'w-full py-2 px-3 rounded-lg font-bold text-xs mb-3 border-2 border-pink-300 bg-pink-50 text-pink-700 hover:bg-pink-100 flex items-center justify-center gap-2 transition';
+        btn.innerHTML = '<i class="fa-regular fa-star"></i> Marcar como Árbol Referencial';
+    }
+}
+
+function toggleTreeReference() {
+    const tree = appData.trees.find(t => t.id === selectedTreeId);
+    if (!tree) return;
+    if (tree.status === 'empty') return showToast("No puedes marcar una intersección vacía como referencial");
+
+    tree.isReference = !tree.isReference;
+    saveData();
+    renderGridsOnMap();
+    updateTreeRefButton(tree);
+    showToast(tree.isReference ? `⭐ Árbol ${tree.code} marcado como referencial` : `Marca referencial quitada de ${tree.code}`);
+}
+
+// =========================================================
+// VINCULACIÓN Y GESTIÓN DE ÁRBOLES
+// =========================================================
 function updateTreeMeta() {
     const tree = appData.trees.find(t => t.id === selectedTreeId);
     if (!tree) return;
@@ -827,7 +872,7 @@ function linkPastEvaluation() {
         if (tree.zoneId && tree.zoneId !== 'unknown') ev.zoneId = tree.zoneId;
         if (tree.status === 'pending') tree.status = 'active';
         saveData();
-        renderZonesOnMap(); // Refrescar puntos rojos de evaluaciones libres
+        renderZonesOnMap();
         renderGridsOnMap();
         openTreeModal(tree.id);
         showToast("✅ Evaluación vinculada al árbol " + tree.code);
@@ -839,7 +884,7 @@ function unlinkEvaluation(evalId) {
     if (ev) {
         ev.treeId = null;
         saveData();
-        renderZonesOnMap(); // Refrescar puntos rojos de evaluaciones libres
+        renderZonesOnMap();
         renderGridsOnMap();
         openTreeModal(selectedTreeId);
         showToast("Evaluación desvinculada");
@@ -874,7 +919,7 @@ function autoLinkPastEvaluations(gridId) {
     });
 
     saveData();
-    renderZonesOnMap(); // Refrescar puntos rojos de evaluaciones libres
+    renderZonesOnMap();
     renderGridsOnMap();
     showToast(`✅ Se vincularon ${linkedCount} evaluaciones pasadas`);
 }
@@ -1056,16 +1101,17 @@ async function exportZoneBanner(targetZoneId = 'all') {
             }
         }
 
-        // Puntos de árboles
+        // Puntos de árboles (con marcado de referenciales)
         gridTrees.forEach(tree => {
             const p = toCanvas(tree.lat, tree.lng);
+            const isRef = tree.isReference && tree.status !== 'empty';
             ctx.beginPath();
-            const rad = tree.status === 'active' ? 9 : (tree.status === 'empty' ? 5 : 7);
+            const rad = isRef ? 13 : (tree.status === 'active' ? 9 : (tree.status === 'empty' ? 5 : 7));
             ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
-            ctx.fillStyle = tree.status === 'active' ? '#10b981' : (tree.status === 'empty' ? '#64748b' : '#f59e0b');
+            ctx.fillStyle = isRef ? '#ff007f' : (tree.status === 'active' ? '#10b981' : (tree.status === 'empty' ? '#64748b' : '#f59e0b'));
             ctx.fill();
-            ctx.lineWidth = 2;
-            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = isRef ? 4 : 2;
+            ctx.strokeStyle = isRef ? '#fef08a' : '#ffffff';
             ctx.stroke();
         });
 
@@ -1080,7 +1126,7 @@ async function exportZoneBanner(targetZoneId = 'all') {
 
     ctx.restore();
 
-    // 4. Cabecera superior con título, fecha y leyenda
+    // 4. Cabecera superior con título, fecha y leyenda (incluye referenciales)
     const titleName = targetZoneId === 'all' ? 'MAPA GENERAL DE SECTORES Y MALLAS' : `SECTOR: ${(zonesToExport[0]?.name || '').toUpperCase()}`;
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 36px Inter, Arial, sans-serif';
@@ -1088,7 +1134,7 @@ async function exportZoneBanner(targetZoneId = 'all') {
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = 'bold 20px Inter, Arial, sans-serif';
-    ctx.fillText(`Generado: ${new Date().toLocaleDateString()}   •   Verde: Árbol Confirmado   •   Amarillo: Pendiente   •   Gris: Vacío`, 36, 88);
+    ctx.fillText(`Generado: ${new Date().toLocaleDateString()}   •   Fucsia: Referencial   •   Verde: Confirmado   •   Amarillo: Pendiente   •   Gris: Vacío`, 36, 88);
 
     // 5. Descargar PNG en máxima calidad
     const safeName = (targetZoneId === 'all' ? 'Todas_las_Zonas' : (zonesToExport[0]?.name || 'Zona')).replace(/\s+/g, '_');

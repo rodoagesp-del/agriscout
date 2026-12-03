@@ -40,20 +40,27 @@ function startEvaluation(preselectedTreeId = null) {
         : '<span class="text-red-500 font-bold">Fuera de los sectores</span>';
     document.getElementById('evalCoords').textContent = `Lat: ${evalLat.toFixed(5)}, Lng: ${evalLng.toFixed(5)}`;
 
-    // Llenado del selector de árbol de malla
+    // Llenado del selector de árbol de malla (con estrella ⭐ para referenciales)
     const gtContainer = document.getElementById('evalGridTreeContainer');
     const gtSelect = document.getElementById('evalGridTreeSelect');
     if (gtContainer && appData.trees && appData.trees.length > 0) {
         const activeTrees = appData.trees.filter(t => t.status !== 'empty')
             .map(t => ({ t, d: getDistanceMeters(evalLat, evalLng, t.lat, t.lng) }))
-            .sort((a, b) => a.d - b.d)
+            // Priorizar referenciales primero, luego por distancia
+            .sort((a, b) => {
+                const aRef = a.t.isReference ? 0 : 1;
+                const bRef = b.t.isReference ? 0 : 1;
+                if (aRef !== bRef) return aRef - bRef;
+                return a.d - b.d;
+            })
             .slice(0, 40);
 
         gtSelect.innerHTML = '<option value="">-- Ninguno (Muestreo libre) --</option>';
         activeTrees.forEach(({ t, d }) => {
             const gName = appData.grids.find(g => g.id === t.gridId)?.name || '';
             const selected = (preTree && preTree.id === t.id) ? 'selected' : '';
-            gtSelect.innerHTML += `<option value="${t.id}" ${selected}>${t.code} (${gName}) - a ${Math.round(d)}m</option>`;
+            const starPrefix = t.isReference ? '⭐ ' : '';
+            gtSelect.innerHTML += `<option value="${t.id}" ${selected}>${starPrefix}${t.code} (${gName}) - a ${Math.round(d)}m</option>`;
         });
         gtContainer.classList.remove('hidden');
     } else if (gtContainer) {
