@@ -9,6 +9,7 @@ let treeChartInstance = null;
 
 // Estado temporal para Malla Irregular
 let irrDraft = {
+    editingDraftId: null,
     axis: 'col', // 'col' (1,2,3...) o 'row' (A,B,C...)
     cols: [],    // [{ label: '1', coords: [[lat,lng],...], layer: L.polyline }]
     rows: [],    // [{ label: 'A', coords: [[lat,lng],...], layer: L.polyline }]
@@ -198,6 +199,7 @@ function saveGrid() {
 // =========================================================
 function resetIrregularDraft() {
     irrDraft = {
+        editingDraftId: null,
         axis: 'col',
         cols: [],
         rows: [],
@@ -378,7 +380,8 @@ function finishIrregularLine() {
     // Auto-incrementar siguiente etiqueta
     setIrregularAxis(irrDraft.axis);
     renderIrregularLinesList();
-    showToast(`✅ Línea ${label} guardada`);
+    autoSaveIrregularDraft();
+    showToast(`✅ Línea ${label} guardada (autoguardado)`);
 }
 
 function renderIrregularLinesList() {
@@ -427,6 +430,7 @@ function toggleEditIrrLine(axis, idx, btn) {
         btn.className = 'text-blue-600 px-1.5 py-0.5 rounded hover:bg-blue-50';
         btn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i>';
         renderIrregularLinesList();
+        autoSaveIrregularDraft();
         showToast(`✅ Vértices de ${item.label} actualizados`);
     } else {
         item.layer.pm.enable();
@@ -446,6 +450,7 @@ function deleteIrrLine(axis, idx) {
     arr.splice(idx, 1);
     setIrregularAxis(irrDraft.axis);
     renderIrregularLinesList();
+    autoSaveIrregularDraft();
 }
 
 // Motor matemático de intersecciones con Turf.js
@@ -526,10 +531,159 @@ function saveIrregularGrid() {
     appData.grids.push(newGrid);
     appData.trees.push(...generatedTrees);
 
+    // Si provenía de un borrador guardado, eliminarlo de la lista de inconclusas
+    if (irrDraft.editingDraftId && appData.gridDrafts) {
+        appData.gridDrafts = appData.gridDrafts.filter(d => d.id !== irrDraft.editingDraftId);
+    }
+
     saveData();
     cancelDrawingGrid();
     renderGridsOnMap();
     showToast(`✅ Malla irregular "${name}" creada (${generatedTrees.length} intersecciones)`);
+}
+
+// =========================================================
+// BORRADORES DE MALLAS INCONCLUSAS (GUARDAR Y CONTINUAR)
+// =========================================================
+function autoSaveIrregularDraft() {
+    if (irrDraft.cols.length === 0 && irrDraft.rows.length === 0) return;
+
+    const nameInput = document.getElementById('newGridName');
+    const typedName = nameInput ? nameInput.value.trim() : '';
+    const draftName = typedName || `Malla en progreso (${new Date().toLocaleDateString()})`;
+
+    if (!appData.gridDrafts) appData.gridDrafts = [];
+    if (!irrDraft.editingDraftId) {
+        irrDraft.editingDraftId = 'draft_' + Date.now();
+    }
+
+    const draftObj = {
+        id: irrDraft.editingDraftId,
+        name: draftName,
+        updatedAt: new Date().toISOString(),
+        cols: irrDraft.cols.map(c => ({ label: c.label, coords: c.coords })),
+        rows: irrDraft.rows.map(r => ({ label: r.label, coords: r.coords }))
+    };
+
+    const existingIdx = appData.gridDrafts.findIndex(d => d.id === draftObj.id);
+    if (existingIdx > -1) appData.gridDrafts[existingIdx] = draftObj;
+    else appData.gridDrafts.push(draftObj);
+
+    saveData();
+    renderGridDraftsList();
+}
+
+function saveIrregularDraft() {
+    if (irrDraft.isTracing) {
+        return showToast("⚠️ Primero finaliza o descarta la línea que estás trazando");
+    }
+    const name = document.getElementById('newGridName').value.trim();
+    if (!name) return showToast("Ponle un nombre a la malla para guardar el progreso");
+    if (irrDraft.cols.length === 0 && irrDraft.rows.length === 0) {
+        return showToast("Traza al menos 1 fila o columna antes de guardar progreso");
+    }
+
+    // Cerrar cualquier edición Geoman abierta y capturar coordenadas actualizadas
+    [...irrDraft.cols, ...irrDraft.rows].forEach(item => {
+        if (item.layer && item.layer.pm && item.layer.pm.enabled()) {
+            item.layer.pm.disable();
+            item.coords = item.layer.getLatLngs().map(ll => [ll.lat, ll.lng]);
+        }
+    });
+
+    if (!appData.gridDrafts) appData.gridDrafts = [];
+
+    const draftObj = {
+        id: irrDraft.editingDraftId || ('draft_' + Date.now()),
+        name: name,
+        updatedAt: new Date().toISOString(),
+        cols: irrDraft.cols.map(c => ({ label: c.label, coords: c.coords })),
+        rows: irrDraft.rows.map(r => ({ label: r.label, coords: r.coords }))
+    };
+
+    const existingIdx = appData.gridDrafts.findIndex(d => d.id === draftObj.id);
+    if (existingIdx > -1) appData.gridDrafts[existingIdx] = draftObj;
+    else appData.gridDrafts.push(draftObj);
+
+    saveData();
+    cancelDrawingGrid();
+    renderGridDraftsList();
+    showToast(`💾 Progreso de "${name}" guardado (${draftObj.cols.length} cols, ${draftObj.rows.length} filas)`);
+}
+
+function renderGridDraftsList() {
+    const card = document.getElementById('gridDraftsCard');
+    const listEl = document.getElementById('gridDraftsList');
+    if (!card || !listEl) return;
+
+    const drafts = appData.gridDrafts || [];
+    if (drafts.length === 0) {
+        card.classList.add('hidden');
+        listEl.innerHTML = '';
+        return;
+    }
+
+    card.classList.remove('hidden');
+    listEl.innerHTML = drafts.map(d => {
+        const dateStr = new Date(d.updatedAt).toLocaleDateString();
+        return `
+        <li class="py-2.5 flex justify-between items-center">
+            <div class="flex flex-col">
+                <span class="font-bold text-amber-900 text-sm">${d.name}</span>
+                <span class="text-xs text-amber-700">${d.cols.length} columnas | ${d.rows.length} filas • Guardado: ${dateStr}</span>
+            </div>
+            <div class="flex gap-1.5">
+                <button onclick="resumeGridDraft('${d.id}')" class="bg-amber-500 hover:bg-amber-600 text-white px-2.5 py-1.5 rounded text-xs font-bold shadow transition">
+                    <i class="fa-solid fa-play mr-1"></i> Continuar
+                </button>
+                <button onclick="deleteGridDraft('${d.id}')" class="text-red-500 hover:bg-red-50 p-1.5 rounded transition" title="Eliminar borrador">
+                    <i class="fa-solid fa-trash"></i>
+                </button>
+            </div>
+        </li>`;
+    }).join('');
+}
+
+function resumeGridDraft(draftId) {
+    const draft = (appData.gridDrafts || []).find(d => d.id === draftId);
+    if (!draft) return;
+
+    // Abrir el panel en modo irregular limpio
+    startDrawingGrid();
+    irrDraft.editingDraftId = draft.id;
+    document.getElementById('newGridName').value = draft.name;
+
+    // Reconstruir las polilíneas guardadas sobre el mapa (solo en la capa temporal de edición)
+    (draft.cols || []).forEach(c => {
+        const layer = L.polyline(c.coords, { color: '#f59e0b', weight: 3, opacity: 0.9 })
+            .addTo(irrDraftLayer)
+            .bindTooltip(`Col ${c.label}`, { sticky: true });
+        irrDraft.cols.push({ label: c.label, coords: c.coords, layer });
+    });
+
+    (draft.rows || []).forEach(r => {
+        const layer = L.polyline(r.coords, { color: '#9333ea', weight: 3, opacity: 0.9 })
+            .addTo(irrDraftLayer)
+            .bindTooltip(`Fila ${r.label}`, { sticky: true });
+        irrDraft.rows.push({ label: r.label, coords: r.coords, layer });
+    });
+
+    setIrregularAxis(irrDraft.cols.length >= irrDraft.rows.length ? 'row' : 'col');
+    renderIrregularLinesList();
+
+    if (irrDraftLayer.getLayers().length > 0 && map) {
+        map.fitBounds(irrDraftLayer.getBounds(), { padding: [30, 30] });
+    }
+    showToast(`📂 Retomando "${draft.name}". Puedes seguir trazando líneas.`);
+}
+
+function deleteGridDraft(draftId) {
+    if (confirm("¿Eliminar este progreso guardado? Se perderán las líneas trazadas en este borrador.")) {
+        appData.gridDrafts = (appData.gridDrafts || []).filter(d => d.id !== draftId);
+        saveData();
+        renderGridDraftsList();
+        showToast("Borrador eliminado");
+    }
 }
 
 function deleteGrid(gridId) {
@@ -557,6 +711,7 @@ function renderGridsOnMap() {
 
     const listEl = document.getElementById('gridsList');
     if (listEl) listEl.innerHTML = '';
+    renderGridDraftsList();
 
     if (!appData.grids) return;
 

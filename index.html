@@ -157,11 +157,16 @@
                                 </ul>
                             </div>
 
-                            <div class="flex gap-2 mt-1">
-                                <button class="bg-slate-500 text-white py-2 px-3 rounded-lg font-semibold flex-1 text-sm" onclick="cancelDrawingGrid()">Cancelar</button>
-                                <button class="bg-indigo-600 text-white py-2 px-3 rounded-lg font-semibold flex-1 text-sm shadow" onclick="saveIrregularGrid()">
-                                    <i class="fa-solid fa-wand-magic-sparkles mr-1"></i> Generar Intersecciones
+                            <div class="flex flex-col gap-2 mt-1">
+                                <button class="bg-amber-500 hover:bg-amber-600 text-white py-2 px-3 rounded-lg font-bold text-sm shadow flex items-center justify-center" onclick="saveIrregularDraft()">
+                                    <i class="fa-solid fa-floppy-disk mr-2"></i> Guardar Progreso (Continuar otro día)
                                 </button>
+                                <div class="flex gap-2">
+                                    <button class="bg-slate-500 text-white py-2 px-3 rounded-lg font-semibold flex-1 text-sm" onclick="cancelDrawingGrid()">Cancelar</button>
+                                    <button class="bg-indigo-600 text-white py-2 px-3 rounded-lg font-semibold flex-1 text-sm shadow" onclick="saveIrregularGrid()">
+                                        <i class="fa-solid fa-wand-magic-sparkles mr-1"></i> Generar Intersecciones
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -192,6 +197,14 @@
                     </button>
                 </div>
                 <ul id="zonesList" class="divide-y divide-gray-200 max-h-56 overflow-y-auto pr-2 sector-scroll"></ul>
+            </div>
+
+            <!-- TARJETA DE MALLAS EN PROGRESO (BORRADORES) -->
+            <div id="gridDraftsCard" class="hidden bg-amber-50 rounded-lg shadow p-4 mt-4 border border-amber-300">
+                <h3 class="font-semibold text-lg mb-2 text-amber-900">
+                    <i class="fa-solid fa-clock-rotate-left mr-2"></i>Mallas en Progreso (Inconclusas)
+                </h3>
+                <ul id="gridDraftsList" class="divide-y divide-amber-200 max-h-56 overflow-y-auto pr-2 sector-scroll"></ul>
             </div>
 
             <div class="bg-white rounded-lg shadow p-4 mt-4">

@@ -4,7 +4,7 @@
 
 const CLOUD_API_URL = 'https://script.google.com/macros/s/AKfycbwV9SCFQRwjDp4t5MigLgXrstAAfcObkJRfsN3CaI6ZYr2XKbwdN-b2dblpwx53kTVf/exec';
 
-let appData = { zones: [], categories: [], evaluations: [], treeTypes: [], grids: [], trees: [] };
+let appData = { zones: [], categories: [], evaluations: [], treeTypes: [], grids: [], trees: [], gridDrafts: [] };
 let map, userMarker, drawnItems = L.featureGroup(), drawingMarkers = L.featureGroup(), gridLayer = L.featureGroup();
 let currentDrawingPoints = [], drawingPolygonLine;
 let currentLocation = null, currentEvaluation = null;
@@ -22,6 +22,7 @@ function loadData() {
         if (!appData.treeTypes) appData.treeTypes = [];
         if (!appData.grids) appData.grids = [];
         if (!appData.trees) appData.trees = [];
+        if (!appData.gridDrafts) appData.gridDrafts = [];
 
         // BACKWARD COMPATIBILITY: Agregar 'labels' (niveles 1 a 4) a items antiguos que no lo tengan
         appData.categories.forEach(cat => {
@@ -81,6 +82,7 @@ function importBackup(event) {
                     appData = importedData;
                     if (!appData.grids) appData.grids = [];
                     if (!appData.trees) appData.trees = [];
+                    if (!appData.gridDrafts) appData.gridDrafts = [];
                     saveData();
                     alert("¡Datos restaurados con éxito! La aplicación se recargará para aplicar los cambios.");
                     location.reload();
@@ -138,6 +140,7 @@ async function downloadFromCloud() {
                 appData = data;
                 if (!appData.grids) appData.grids = [];
                 if (!appData.trees) appData.trees = [];
+                if (!appData.gridDrafts) appData.gridDrafts = [];
                 saveData();
                 alert("Sincronización completada. La página se actualizará.");
                 location.reload();

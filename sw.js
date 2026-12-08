@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agriscout-cache-v9'; // v9 para marcado visual de árboles referenciales
+const CACHE_NAME = 'agriscout-cache-v11'; // v11 para autoguardado silencioso de líneas en mallas
 
 const urlsToCache = [
     './',
