@@ -3,13 +3,21 @@
 // =========================================================
 
 function initMap() {
-    // Definir capas base
-    const mapaNormal = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
-    const mapaSatelite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Tiles &copy; Esri' });
+    // Definir capas base con Overzoom (zoom nativo 19, zoom digital hasta 23)
+    const mapaNormal = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxNativeZoom: 19,
+        maxZoom: 23
+    });
+    const mapaSatelite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxNativeZoom: 19,
+        maxZoom: 23,
+        attribution: 'Tiles &copy; Esri'
+    });
 
-    // Iniciar mapa con satélite por defecto
+    // Iniciar mapa con satélite por defecto permitiendo zoom extendido hasta 23
     map = L.map('map', {
-        layers: [mapaSatelite] 
+        layers: [mapaSatelite],
+        maxZoom: 23
     }).setView([-12.0464, -77.0428], 13);
 
     // Control para alternar capas

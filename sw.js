@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agriscout-cache-v13'; // v13 para marcado directo de árboles/huecos y generación inteligente del eje opuesto
+const CACHE_NAME = 'agriscout-cache-v14'; // v14 para zoom extendido (Overzoom hasta nivel 23)
 
 const urlsToCache = [
     './',
