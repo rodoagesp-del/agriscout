@@ -24,6 +24,8 @@ function initMap() {
     map.addLayer(gridLayer);
     renderZonesOnMap();
     if (typeof renderGridsOnMap === 'function') renderGridsOnMap();
+    map.on('zoomend', updateMapLabelVisibility);
+    updateMapLabelVisibility();
     startGPS();
 }
 
@@ -199,4 +201,49 @@ function toggleEditZone(id, btnElement) {
         btnElement.innerHTML = '<i class="fa-solid fa-floppy-disk"></i>';
         showToast("Arrastra los vértices blancos para editar y presiona guardar");
     }
+}
+
+// =========================================================
+// CONTROLES DE PANTALLA COMPLETA Y ETIQUETAS
+// =========================================================
+let manualHideGridLabels = false;
+
+function updateMapLabelVisibility() {
+    const mapEl = document.getElementById('map');
+    if (!mapEl || !map) return;
+    // Ocultar etiquetas automáticamente si el usuario las apagó o si el zoom es menor a 18
+    if (manualHideGridLabels || map.getZoom() < 18) {
+        mapEl.classList.add('hide-grid-labels');
+    } else {
+        mapEl.classList.remove('hide-grid-labels');
+    }
+}
+
+function toggleGridLabels() {
+    manualHideGridLabels = !manualHideGridLabels;
+    const btn = document.getElementById('btnToggleLabels');
+    if (btn) {
+        btn.innerHTML = manualHideGridLabels
+            ? '<i class="fa-solid fa-eye-slash"></i> <span class="hidden sm:inline">Ocultas</span>'
+            : '<i class="fa-solid fa-tag"></i> <span class="hidden sm:inline">Etiquetas</span>';
+    }
+    updateMapLabelVisibility();
+    showToast(manualHideGridLabels ? "Etiquetas de malla ocultas" : "Etiquetas visibles al hacer zoom");
+}
+
+function toggleMapFullscreen() {
+    const wrapper = document.getElementById('mapWrapper');
+    const btn = document.getElementById('btnFullscreenMap');
+    if (!wrapper || !map) return;
+
+    const isFull = wrapper.classList.toggle('map-fullscreen');
+    if (btn) {
+        btn.innerHTML = isFull
+            ? '<i class="fa-solid fa-compress"></i> <span class="hidden sm:inline">Salir</span>'
+            : '<i class="fa-solid fa-expand"></i> <span class="hidden sm:inline">Expandir</span>';
+    }
+
+    setTimeout(() => {
+        map.invalidateSize();
+    }, 150);
 }

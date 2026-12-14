@@ -44,10 +44,21 @@
     <main class="flex-1 overflow-y-auto p-4 pb-24 relative" id="mainContainer">
         
         <!-- TAB 1: Zonas (Mapa) -->
-        <section id="tab-zonas" class="tab-content active h-full flex flex-col">
-            <h2 class="text-2xl font-bold mb-4 text-emerald-800">Gestión de Zonas</h2>
-            <div class="bg-white rounded-lg shadow p-4 mb-4 flex-1 flex flex-col">
-                <div id="map" class="mb-4 flex-1 min-h-[250px] z-0"></div>
+        <section id="tab-zonas" class="tab-content active flex flex-col gap-4 pb-6">
+            <h2 class="text-2xl font-bold text-emerald-800">Gestión de Zonas</h2>
+            <div class="bg-white rounded-lg shadow p-3 sm:p-4 flex flex-col shrink-0">
+                <!-- Contenedor adaptable del mapa con controles flotantes -->
+                <div id="mapWrapper" class="relative w-full h-[42vh] min-h-[260px] sm:h-[52vh] mb-4 rounded-lg overflow-hidden border border-slate-200">
+                    <div id="map"></div>
+                    <div class="absolute bottom-3 right-3 z-[400] flex flex-col gap-2">
+                        <button id="btnToggleLabels" onclick="toggleGridLabels()" class="bg-slate-900/85 hover:bg-slate-900 text-white px-2.5 py-2 rounded-lg shadow-lg text-xs font-bold flex items-center justify-center gap-1.5 border border-white/30" title="Mostrar u ocultar números/letras de filas y columnas">
+                            <i class="fa-solid fa-tag"></i> <span class="hidden sm:inline">Etiquetas</span>
+                        </button>
+                        <button id="btnFullscreenMap" onclick="toggleMapFullscreen()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-2 rounded-lg shadow-lg text-xs font-bold flex items-center justify-center gap-1.5 border border-white/40" title="Expandir mapa a pantalla completa">
+                            <i class="fa-solid fa-expand"></i> <span class="hidden sm:inline">Expandir</span>
+                        </button>
+                    </div>
+                </div>
                 
                 <div class="flex flex-col gap-2">
                     <div id="gpsStatus" class="text-sm text-center text-slate-500 mb-2 font-medium">
@@ -200,27 +211,27 @@
                 </div>
             </div>
 
-            <div class="bg-white rounded-lg shadow p-4">
-                <div class="flex justify-between items-center mb-2">
+            <div class="bg-white rounded-lg shadow p-4 shrink-0">
+                <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
                     <h3 class="font-semibold text-lg">Zonas Guardadas</h3>
                     <button onclick="exportZoneBanner('all')" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow flex items-center gap-1 transition" title="Exportar mapa completo en alta resolución para banner">
                         <i class="fa-solid fa-image"></i> Exportar Todo (HD)
                     </button>
                 </div>
-                <ul id="zonesList" class="divide-y divide-gray-200 max-h-56 overflow-y-auto pr-2 sector-scroll"></ul>
+                <ul id="zonesList" class="divide-y divide-gray-200 max-h-64 overflow-y-auto pr-2 sector-scroll"></ul>
             </div>
 
             <!-- TARJETA DE MALLAS EN PROGRESO (BORRADORES) -->
-            <div id="gridDraftsCard" class="hidden bg-amber-50 rounded-lg shadow p-4 mt-4 border border-amber-300">
+            <div id="gridDraftsCard" class="hidden bg-amber-50 rounded-lg shadow p-4 border border-amber-300 shrink-0">
                 <h3 class="font-semibold text-lg mb-2 text-amber-900">
                     <i class="fa-solid fa-clock-rotate-left mr-2"></i>Mallas en Progreso (Inconclusas)
                 </h3>
-                <ul id="gridDraftsList" class="divide-y divide-amber-200 max-h-56 overflow-y-auto pr-2 sector-scroll"></ul>
+                <ul id="gridDraftsList" class="divide-y divide-amber-200 max-h-64 overflow-y-auto pr-2 sector-scroll"></ul>
             </div>
 
-            <div class="bg-white rounded-lg shadow p-4 mt-4">
+            <div class="bg-white rounded-lg shadow p-4 shrink-0">
                 <h3 class="font-semibold text-lg mb-2 text-indigo-800">Mallas de Árboles</h3>
-                <ul id="gridsList" class="divide-y divide-gray-200 max-h-56 overflow-y-auto pr-2 sector-scroll"></ul>
+                <ul id="gridsList" class="divide-y divide-gray-200 max-h-64 overflow-y-auto pr-2 sector-scroll"></ul>
             </div>
         </section>
 

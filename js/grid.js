@@ -597,44 +597,8 @@ function saveIrregularGrid() {
 }
 
 // =========================================================
-// GENERADOR INTELIGENTE DE EJE OPUESTO Y DETECCIÓN DE HUECOS
+// GENERADOR INTELIGENTE DE EJE OPUESTO
 // =========================================================
-function inferMissingGapsOnLine(points) {
-    if (!points || points.length < 3) return points || [];
-
-    // Calcular distancias entre puntos consecutivos para hallar el espaciamiento típico (mediana)
-    const dists = [];
-    for (let i = 1; i < points.length; i++) {
-        dists.push(getDistanceMeters(points[i - 1].lat, points[i - 1].lng, points[i].lat, points[i].lng));
-    }
-    const sortedDists = [...dists].sort((a, b) => a - b);
-    const medianDist = sortedDists[Math.floor(sortedDists.length / 2)];
-
-    if (!medianDist || medianDist < 1) return points;
-
-    const expanded = [points[0]];
-    for (let i = 1; i < points.length; i++) {
-        const prev = points[i - 1];
-        const curr = points[i];
-        const d = dists[i - 1];
-
-        // Si el salto supera 1.75 veces el espaciamiento normal, insertar huecos inferidos
-        if (d >= medianDist * 1.75) {
-            const missingCount = Math.max(1, Math.round(d / medianDist) - 1);
-            for (let m = 1; m <= missingCount; m++) {
-                const t = m / (missingCount + 1);
-                expanded.push({
-                    lat: prev.lat + (curr.lat - prev.lat) * t,
-                    lng: prev.lng + (curr.lng - prev.lng) * t,
-                    status: 'empty' // Hueco detectado automáticamente
-                });
-            }
-        }
-        expanded.push(curr);
-    }
-    return expanded;
-}
-
 function saveSmartSingleAxisGrid(name, primaryAxis) {
     const primaryLines = primaryAxis === 'col' ? irrDraft.cols : irrDraft.rows;
 
@@ -643,8 +607,6 @@ function saveSmartSingleAxisGrid(name, primaryAxis) {
     if (totalMarked === 0) {
         return showToast("⚠️ Para generar el eje opuesto automáticamente, marca los árboles/huecos con los botones '+ Árbol' / '+ Hueco' al caminar, o traza el otro eje.");
     }
-
-    const detectGaps = confirm("¿Deseas que el programa detecte automáticamente huecos sin marcar cuando haya espacios grandes entre árboles?");
 
     // Cerrar edición Geoman abierta
     primaryLines.forEach(item => {
@@ -669,7 +631,7 @@ function saveSmartSingleAxisGrid(name, primaryAxis) {
         refDx = refPts[refPts.length - 1][1] - refPts[0][1];
     }
 
-    // Alinear orientación geográfica y expandir huecos si el usuario lo solicitó
+    // Alinear orientación geográfica
     const processedLines = primaryLines.map(l => {
         let pts = [...(l.points || [])];
         let coords = [...(l.coords || [])];
@@ -691,7 +653,7 @@ function saveSmartSingleAxisGrid(name, primaryAxis) {
         return {
             label: l.label,
             coords: coords,
-            points: detectGaps ? inferMissingGapsOnLine(pts) : pts
+            points: pts
         };
     });
 
@@ -959,22 +921,37 @@ function renderGridsOnMap() {
         const gridTrees = appData.trees.filter(t => t.gridId === grid.id);
 
         if (grid.type === 'irregular') {
-            // Dibujar polilíneas reales y sus etiquetas en el inicio de cada línea
+            // Función auxiliar para desplazar la etiqueta hacia afuera del primer punto
+            const getOutsideLatLng = (coords, offsetMeters) => {
+                if (!coords || coords.length === 0) return null;
+                if (coords.length < 2) return coords[0];
+                const dLat = coords[0][0] - coords[1][0];
+                const dLng = coords[0][1] - coords[1][1];
+                const len = Math.hypot(dLat, dLng) || 1;
+                const degOffset = offsetMeters / 111320;
+                return [coords[0][0] + (dLat / len) * degOffset, coords[0][1] + (dLng / len) * degOffset];
+            };
+
+            // Dibujar polilíneas reales y etiquetas de FILAS pegadas al borde (1.1m)
             (grid.rowsLines || []).forEach(r => {
                 L.polyline(r.coords, { color: '#e9d5ff', weight: 1.5, opacity: 0.65, dashArray: '4,4' }).addTo(gridLayer);
-                if (r.coords && r.coords.length > 0) {
-                    L.marker(r.coords[0], {
+                const pos = getOutsideLatLng(r.coords, 1.1);
+                if (pos) {
+                    L.marker(pos, {
                         interactive: false,
-                        icon: L.divIcon({ className: '', html: `<div class="grid-axis-label grid-axis-row">${r.label}</div>`, iconSize: [20, 16], iconAnchor: [10, 8] })
+                        icon: L.divIcon({ className: '', html: `<div class="grid-axis-label grid-axis-row">${r.label}</div>`, iconSize: [18, 14], iconAnchor: [9, 7] })
                     }).addTo(gridLayer);
                 }
             });
+
+            // Dibujar polilíneas reales y etiquetas de COLUMNAS pegadas al borde (1.1m)
             (grid.colsLines || []).forEach(c => {
-                L.polyline(c.coords, { color: '#fde68a', weight: 1.5, opacity: 0.65, dashArray: '4,4' }).addTo(gridLayer);
-                if (c.coords && c.coords.length > 0) {
-                    L.marker(c.coords[0], {
+                L.polyline(c.coords, { color: '#fde68a', weight: 1.2, opacity: 0.55, dashArray: '4,4' }).addTo(gridLayer);
+                const pos = getOutsideLatLng(c.coords, 1.1);
+                if (pos) {
+                    L.marker(pos, {
                         interactive: false,
-                        icon: L.divIcon({ className: '', html: `<div class="grid-axis-label grid-axis-col">${c.label}</div>`, iconSize: [22, 16], iconAnchor: [11, 8] })
+                        icon: L.divIcon({ className: '', html: `<div class="grid-axis-label grid-axis-col">${c.label}</div>`, iconSize: [20, 14], iconAnchor: [10, 7] })
                     }).addTo(gridLayer);
                 }
             });
@@ -1349,7 +1326,6 @@ async function exportZoneBanner(targetZoneId = 'all') {
         ? appData.grids
         : appData.grids.filter(g => g.zoneId === targetZoneId || appData.trees.some(t => t.gridId === g.id && t.zoneId === targetZoneId));
 
-    // Recolectar todas las coordenadas para calcular el encuadre exacto
     let allPts = [];
     zonesToExport.forEach(z => (z.polygon || []).forEach(p => allPts.push(p)));
     gridsToExport.forEach(g => {
@@ -1358,50 +1334,59 @@ async function exportZoneBanner(targetZoneId = 'all') {
 
     if (allPts.length === 0) return showToast("No hay zonas ni mallas para exportar");
 
-    showToast("Generando mapa HD para banner... Esto puede tomar unos segundos.");
+    showToast("Generando plano Ultra-HD para banner... Espere unos segundos.");
 
     const minLat = Math.min(...allPts.map(p => p[0]));
     const maxLat = Math.max(...allPts.map(p => p[0]));
     const minLng = Math.min(...allPts.map(p => p[1]));
     const maxLng = Math.max(...allPts.map(p => p[1]));
 
-    // Elegir el zoom satelital más alto posible (19) que quepa en ~3600px de ancho
-    const TARGET_WIDTH = 3600;
+    // 1. Elegir el zoom satelital más alto (19) sin exceder límites de memoria
+    const MAX_CANVAS_SIDE = 4400;
     let zoom = 19;
-    while (zoom > 13) {
-        const nw = latLngToWorldPx(maxLat, minLng, zoom);
-        const se = latLngToWorldPx(minLat, maxLng, zoom);
-        if ((se.x - nw.x) <= TARGET_WIDTH * 1.15) break;
+    while (zoom > 14) {
+        const nwTest = latLngToWorldPx(maxLat, minLng, zoom);
+        const seTest = latLngToWorldPx(minLat, maxLng, zoom);
+        if ((seTest.x - nwTest.x) <= MAX_CANVAS_SIDE && (seTest.y - nwTest.y) <= MAX_CANVAS_SIDE) break;
         zoom--;
     }
 
     const nw = latLngToWorldPx(maxLat, minLng, zoom);
     const se = latLngToWorldPx(minLat, maxLng, zoom);
-    const padPx = Math.max(120, Math.round((se.x - nw.x) * 0.08));
+    const rawW = Math.max(100, se.x - nw.x);
+    const rawH = Math.max(100, se.y - nw.y);
 
-    const minX = nw.x - padPx;
-    const maxX = se.x + padPx;
-    const minY = nw.y - padPx;
-    const maxY = se.y + padPx;
+    // Margen generoso alrededor (14%) para que las etiquetas externas nunca se corten
+    const padX = Math.max(90, Math.round(rawW * 0.14));
+    const padY = Math.max(90, Math.round(rawH * 0.14));
 
-    const mapW = Math.max(1200, Math.round(maxX - minX));
-    const mapH = Math.max(800, Math.round(maxY - minY));
-    const scaleFactor = mapW > TARGET_WIDTH ? TARGET_WIDTH / mapW : 1;
+    const minX = nw.x - padX;
+    const maxX = se.x + padX;
+    const minY = nw.y - padY;
+    const maxY = se.y + padY;
+
+    const mapW = maxX - minX;
+    const mapH = maxY - minY;
+
+    // Escalar para lograr altísima resolución (~20-25 px/metro, tope 4400px) sin franjas vacías
+    const longestSide = Math.max(mapW, mapH);
+    const scaleFactor = Math.min(4.5, MAX_CANVAS_SIDE / longestSide);
 
     const canvasW = Math.round(mapW * scaleFactor);
-    const headerH = 110;
+    const headerH = Math.max(110, Math.round(canvasW * 0.032));
     const canvasH = Math.round(mapH * scaleFactor) + headerH;
 
     const canvas = document.createElement('canvas');
     canvas.width = canvasW;
     canvas.height = canvasH;
     const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
 
-    // Fondo y cabecera de impresión
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, canvasW, canvasH);
 
-    // 1. Descargar y dibujar mosaicos satelitales de Esri (World Imagery)
+    // 2. Descargar y dibujar mosaicos satelitales de Esri (World Imagery)
     const tileMinX = Math.floor(minX / 256);
     const tileMaxX = Math.floor(maxX / 256);
     const tileMinY = Math.floor(minY / 256);
@@ -1425,7 +1410,7 @@ async function exportZoneBanner(targetZoneId = 'all') {
         if (!img) return;
         const dx = (tx * 256 - minX) * scaleFactor;
         const dy = headerH + (ty * 256 - minY) * scaleFactor;
-        const dSize = 256 * scaleFactor + 0.5;
+        const dSize = 256 * scaleFactor + 0.6;
         ctx.drawImage(img, dx, dy, dSize, dSize);
     });
 
@@ -1437,7 +1422,19 @@ async function exportZoneBanner(targetZoneId = 'all') {
         };
     };
 
-    // 2. Dibujar Polígonos de Zonas
+    // Registro de cajas ocupadas para evitar superposición de etiquetas
+    const placedBoxes = [];
+    const collides = (x, y, w, h) => {
+        const margin = 4;
+        return placedBoxes.some(b =>
+            !(x + w / 2 + margin < b.x - b.w / 2 ||
+              x - w / 2 - margin > b.x + b.w / 2 ||
+              y + h / 2 + margin < b.y - b.h / 2 ||
+              y - h / 2 - margin > b.y + b.h / 2)
+        );
+    };
+
+    // 3. Dibujar Polígonos de Zonas (relleno muy sutil para ver caminos reales)
     zonesToExport.forEach(z => {
         if (!z.polygon || z.polygon.length < 3) return;
         ctx.beginPath();
@@ -1447,115 +1444,183 @@ async function exportZoneBanner(targetZoneId = 'all') {
             else ctx.lineTo(c.x, c.y);
         });
         ctx.closePath();
-        ctx.fillStyle = 'rgba(16, 185, 129, 0.18)';
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.10)';
         ctx.fill();
-        ctx.lineWidth = Math.max(4, canvasW * 0.0018);
+        ctx.lineWidth = Math.max(3, canvasW * 0.0014);
         ctx.strokeStyle = '#10b981';
         ctx.stroke();
 
-        // Nombre de la zona
+        // Marca de agua discreta con el nombre de la zona (no tapa árboles)
         const avgLat = z.polygon.reduce((s, p) => s + p[0], 0) / z.polygon.length;
         const avgLng = z.polygon.reduce((s, p) => s + p[1], 0) / z.polygon.length;
         const center = toCanvas(avgLat, avgLng);
-        drawBannerLabel(ctx, z.name.toUpperCase(), center.x, center.y, '#065f46', '#ffffff', 26);
+        drawBannerLabel(ctx, z.name.toUpperCase(), center.x, center.y, 'rgba(6, 95, 70, 0.55)', 'rgba(255,255,255,0.85)', Math.max(20, Math.round(canvasW * 0.009)));
     });
 
-    // 3. Dibujar Mallas, Líneas, Letras de Filas, Números de Columnas y Árboles
+    // 4. Dibujar Mallas, Líneas, Árboles y Etiquetas Externas Anti-Colisión
     gridsToExport.forEach(grid => {
         const gridTrees = appData.trees.filter(t => t.gridId === grid.id);
+        if (gridTrees.length === 0) return;
 
-        const drawLine = (coords, color, label, labelColor) => {
-            if (!coords || coords.length < 2) return;
+        // Calcular radio proporcional al espacio real para que los puntos nunca se peguen
+        const baseFont = Math.max(14, Math.round(canvasW * 0.0055));
+        const activeRad = Math.max(7, Math.min(14, Math.round(canvasW * 0.0032)));
+        const emptyRad = Math.max(5, Math.round(activeRad * 0.65));
+        const refRad = Math.round(activeRad * 1.45);
+
+        // Registrar cada árbol como caja prohibida para que ninguna etiqueta lo tape
+        gridTrees.forEach(t => {
+            const p = toCanvas(t.lat, t.lng);
+            placedBoxes.push({ x: p.x, y: p.y, w: activeRad * 2.4, h: activeRad * 2.4 });
+        });
+
+        // Calcular vector perpendicular de referencia de la primera fila (útil para columnas de 1 solo punto)
+        let defaultColDir = { dx: 0, dy: -1 };
+        const firstRow = (grid.rowsLines && grid.rowsLines[0] && grid.rowsLines[0].coords.length >= 2) ? grid.rowsLines[0].coords : null;
+        if (firstRow) {
+            const pA = toCanvas(firstRow[0][0], firstRow[0][1]);
+            const pB = toCanvas(firstRow[firstRow.length - 1][0], firstRow[firstRow.length - 1][1]);
+            const vx = pB.x - pA.x, vy = pB.y - pA.y;
+            const len = Math.hypot(vx, vy) || 1;
+            // Perpendicular hacia arriba/afuera
+            let nx = vy / len, ny = -vx / len;
+            if (ny > 0) { nx = -nx; ny = -ny; }
+            defaultColDir = { dx: nx, dy: ny };
+        }
+
+        const drawGridLineAndExternalLabel = (coords, lineColor, label, labelColor, fallbackDir) => {
+            if (!coords || coords.length === 0) return;
+
+            if (coords.length >= 2) {
+                ctx.beginPath();
+                coords.forEach((pt, i) => {
+                    const c = toCanvas(pt[0], pt[1]);
+                    if (i === 0) ctx.moveTo(c.x, c.y);
+                    else ctx.lineTo(c.x, c.y);
+                });
+                ctx.strokeStyle = lineColor;
+                ctx.lineWidth = Math.max(1.5, canvasW * 0.00055);
+                ctx.setLineDash([8, 6]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            // Calcular dirección hacia afuera desde el inicio de la línea
+            const p0 = toCanvas(coords[0][0], coords[0][1]);
+            let dx = fallbackDir.dx, dy = fallbackDir.dy;
+            if (coords.length >= 2) {
+                const p1 = toCanvas(coords[1][0], coords[1][1]);
+                const vx = p0.x - p1.x, vy = p0.y - p1.y;
+                const len = Math.hypot(vx, vy);
+                if (len > 1) { dx = vx / len; dy = vy / len; }
+            }
+
+            // Medir etiqueta y buscar la primera distancia libre sin tapar árboles ni otros números
+            ctx.font = `bold ${baseFont}px Inter, Arial, sans-serif`;
+            const w = ctx.measureText(label).width + 14;
+            const h = baseFont + 10;
+
+            let dist = activeRad + Math.max(24, h * 1.1);
+            let lx = p0.x + dx * dist;
+            let ly = p0.y + dy * dist;
+
+            for (let step = 0; step < 12; step++) {
+                if (!collides(lx, ly, w, h)) break;
+                dist += h + 6;
+                lx = p0.x + dx * dist;
+                ly = p0.y + dy * dist;
+            }
+
+            // Dibujar fina línea guía conectando la etiqueta externa con su punto de inicio
             ctx.beginPath();
-            coords.forEach((pt, i) => {
-                const c = toCanvas(pt[0], pt[1]);
-                if (i === 0) ctx.moveTo(c.x, c.y);
-                else ctx.lineTo(c.x, c.y);
-            });
-            ctx.strokeStyle = color;
-            ctx.lineWidth = Math.max(2, canvasW * 0.0008);
-            ctx.setLineDash([8, 6]);
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(lx, ly);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+            ctx.lineWidth = 1.2;
             ctx.stroke();
-            ctx.setLineDash([]);
 
-            const start = toCanvas(coords[0][0], coords[0][1]);
-            drawBannerLabel(ctx, label, start.x, start.y, 'rgba(15,23,42,0.85)', labelColor, 18);
+            drawBannerLabel(ctx, label, lx, ly, 'rgba(15, 23, 42, 0.88)', labelColor, baseFont);
+            placedBoxes.push({ x: lx, y: ly, w, h });
         };
 
+        // Dibujar líneas y etiquetas
         if (grid.type === 'irregular') {
-            (grid.rowsLines || []).forEach(r => drawLine(r.coords, 'rgba(233,213,255,0.8)', r.label, '#e9d5ff'));
-            (grid.colsLines || []).forEach(c => drawLine(c.coords, 'rgba(253,230,138,0.8)', c.label, '#fde68a'));
+            (grid.rowsLines || []).forEach(r => drawGridLineAndExternalLabel(r.coords, 'rgba(233,213,255,0.85)', r.label, '#e9d5ff', { dx: -1, dy: 0 }));
+            (grid.colsLines || []).forEach(c => drawGridLineAndExternalLabel(c.coords, 'rgba(253,230,138,0.65)', c.label, '#fde68a', defaultColDir));
         } else {
             for (let r = 0; r < grid.rows; r++) {
                 const pts = gridTrees.filter(t => t.rowIdx === r).sort((a, b) => a.colIdx - b.colIdx).map(t => [t.lat, t.lng]);
-                drawLine(pts, 'rgba(255,255,255,0.65)', indexToLetters(r), '#e9d5ff');
+                drawGridLineAndExternalLabel(pts, 'rgba(255,255,255,0.65)', indexToLetters(r), '#e9d5ff', { dx: -1, dy: 0 });
             }
             for (let c = 0; c < grid.cols; c++) {
                 const pts = gridTrees.filter(t => t.colIdx === c).sort((a, b) => a.rowIdx - b.rowIdx).map(t => [t.lat, t.lng]);
-                drawLine(pts, 'rgba(255,255,255,0.65)', String(c + 1), '#fde68a');
+                drawGridLineAndExternalLabel(pts, 'rgba(255,255,255,0.65)', String(c + 1), '#fde68a', defaultColDir);
             }
         }
 
-        // Puntos de árboles (con marcado de referenciales)
+        // Dibujar puntos de árboles encima de las líneas
         gridTrees.forEach(tree => {
             const p = toCanvas(tree.lat, tree.lng);
             const isRef = tree.isReference && tree.status !== 'empty';
             ctx.beginPath();
-            const rad = isRef ? 13 : (tree.status === 'active' ? 9 : (tree.status === 'empty' ? 5 : 7));
+            const rad = isRef ? refRad : (tree.status === 'active' ? activeRad : (tree.status === 'empty' ? emptyRad : Math.round(activeRad * 0.85)));
             ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
             ctx.fillStyle = isRef ? '#ff007f' : (tree.status === 'active' ? '#10b981' : (tree.status === 'empty' ? '#64748b' : '#f59e0b'));
             ctx.fill();
-            ctx.lineWidth = isRef ? 4 : 2;
+            ctx.lineWidth = isRef ? 3.5 : 1.8;
             ctx.strokeStyle = isRef ? '#fef08a' : '#ffffff';
             ctx.stroke();
         });
 
-        // Nombre de la malla
-        if (gridTrees.length > 0) {
-            const maxLatG = Math.max(...gridTrees.map(t => t.lat));
-            const avgLngG = gridTrees.reduce((s, t) => s + t.lng, 0) / gridTrees.length;
-            const pos = toCanvas(maxLatG, avgLngG);
-            drawBannerLabel(ctx, grid.name.toUpperCase(), pos.x, pos.y - 26, '#312e81', '#ffffff', 22);
-        }
+        // Nombre de la malla bien arriba, fuera de las etiquetas
+        const maxLatG = Math.max(...gridTrees.map(t => t.lat));
+        const avgLngG = gridTrees.reduce((s, t) => s + t.lng, 0) / gridTrees.length;
+        const pos = toCanvas(maxLatG, avgLngG);
+        drawBannerLabel(ctx, grid.name.toUpperCase(), pos.x, Math.max(headerH + 35, pos.y - 95), '#312e81', '#ffffff', Math.max(20, Math.round(canvasW * 0.008)));
     });
 
     ctx.restore();
 
-    // 4. Cabecera superior con título, fecha y leyenda (incluye referenciales)
+    // 5. Cabecera superior proporcional al ancho real del banner
     const titleName = targetZoneId === 'all' ? 'MAPA GENERAL DE SECTORES Y MALLAS' : `SECTOR: ${(zonesToExport[0]?.name || '').toUpperCase()}`;
+    const titleSize = Math.max(28, Math.round(canvasW * 0.013));
+    const subSize = Math.max(16, Math.round(canvasW * 0.0075));
+
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 36px Inter, Arial, sans-serif';
-    ctx.fillText(`AGRISCOUT  |  ${titleName}`, 36, 52);
+    ctx.font = `bold ${titleSize}px Inter, Arial, sans-serif`;
+    ctx.fillText(`AGRISCOUT  |  ${titleName}`, 36, Math.round(headerH * 0.45));
 
     ctx.fillStyle = '#94a3b8';
-    ctx.font = 'bold 20px Inter, Arial, sans-serif';
-    ctx.fillText(`Generado: ${new Date().toLocaleDateString()}   •   Fucsia: Referencial   •   Verde: Confirmado   •   Amarillo: Pendiente   •   Gris: Vacío`, 36, 88);
+    ctx.font = `bold ${subSize}px Inter, Arial, sans-serif`;
+    ctx.fillText(`Generado: ${new Date().toLocaleDateString()}   •   Fucsia: Referencial   •   Verde: Confirmado   •   Amarillo: Pendiente   •   Gris: Vacío`, 36, Math.round(headerH * 0.80));
 
-    // 5. Descargar PNG en máxima calidad
+    // 6. Descargar PNG en máxima calidad
     const safeName = (targetZoneId === 'all' ? 'Todas_las_Zonas' : (zonesToExport[0]?.name || 'Zona')).replace(/\s+/g, '_');
     const link = document.createElement('a');
     link.download = `AgriScout_${safeName}_HD.png`;
-    link.href = canvas.toDataURL('image/png');
+    link.href = canvas.toDataURL('image/png', 1.0);
     link.click();
-    showToast("✅ Mapa HD exportado");
+    showToast("✅ Mapa Ultra-HD exportado sin superposiciones");
 }
 
 function drawBannerLabel(ctx, text, x, y, bgColor, textColor, fontSize) {
     ctx.font = `bold ${fontSize}px Inter, Arial, sans-serif`;
     const metrics = ctx.measureText(text);
-    const padX = 10, padY = 6;
+    const padX = 7, padY = 4;
     const w = metrics.width + padX * 2;
     const h = fontSize + padY * 2;
 
     ctx.fillStyle = bgColor;
     ctx.beginPath();
-    ctx.roundRect(x - w / 2, y - h / 2, w, h, 6);
+    ctx.roundRect(x - w / 2, y - h / 2, w, h, 5);
     ctx.fill();
 
     ctx.fillStyle = textColor;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, x, y);
+    ctx.fillText(text, x, y + 1);
+    ctx.textAlign = 'start';
+    ctx.textBaseline = 'alphabetic';
 }
 
 // =========================================================

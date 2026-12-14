@@ -5,10 +5,26 @@ body {
 }
 
 #map { 
-    height: 300px; 
+    height: 100%; 
     width: 100%; 
     z-index: 1; 
     border-radius: 0.5rem; 
+}
+
+/* Modo Pantalla Completa adaptable a celular (100dvh) y PC */
+#mapWrapper.map-fullscreen {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    z-index: 40 !important; /* Debajo de treeModal (z-50) para poder abrir árboles en pantalla completa */
+    background: #0f172a;
+}
+
+#mapWrapper.map-fullscreen #map {
+    border-radius: 0 !important;
 }
 
 .tab-content { 
@@ -105,17 +121,21 @@ body {
    ETIQUETAS DISCRETAS DE MALLAS (FILAS, COLUMNAS Y NOMBRES)
    ========================================================= */
 .grid-axis-label {
-    background: rgba(15, 23, 42, 0.72);
+    background: rgba(15, 23, 42, 0.78);
     color: #ffffff;
-    font-size: 10px;
+    font-size: 9px;
+    line-height: 1.1;
     font-weight: 800;
-    padding: 1px 4px;
+    padding: 1px 3px;
     border-radius: 3px;
     border: 1px solid rgba(255, 255, 255, 0.45);
     text-align: center;
     white-space: nowrap;
     pointer-events: none;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+.hide-grid-labels .grid-axis-label {
+    display: none !important;
 }
 .grid-axis-row {
     color: #e9d5ff;
