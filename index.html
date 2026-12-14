@@ -133,11 +133,22 @@
                                         Auto cada <input type="number" id="autoTrackDist" value="5" min="2" max="50" class="w-10 border rounded text-center font-bold">m
                                     </label>
                                 </div>
+
+                                <!-- NUEVO: Marcado directo de Árbol o Hueco en el camino -->
                                 <div class="flex gap-1">
-                                    <button class="flex-1 bg-blue-600 text-white py-2 px-2 rounded text-xs font-bold shadow" onclick="addIrregularVertex()">
-                                        <i class="fa-solid fa-location-dot mr-1"></i> Marcar Vértice
+                                    <button class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-2 rounded text-xs font-black shadow flex items-center justify-center gap-1" onclick="addIrregularPoint('active')">
+                                        <i class="fa-solid fa-tree"></i> + Árbol
                                     </button>
-                                    <button id="btnAvgVertex" class="flex-1 bg-amber-500 text-white py-2 px-2 rounded text-xs font-bold shadow" onclick="captureAveragedVertex()" title="Promedia 3 segundos de GPS para mayor precisión">
+                                    <button class="flex-1 bg-slate-600 hover:bg-slate-700 text-white py-2.5 px-2 rounded text-xs font-black shadow flex items-center justify-center gap-1" onclick="addIrregularPoint('empty')">
+                                        <i class="fa-regular fa-circle"></i> + Hueco / Vacío
+                                    </button>
+                                </div>
+
+                                <div class="flex gap-1">
+                                    <button class="flex-1 bg-blue-600 text-white py-1.5 px-2 rounded text-xs font-bold shadow" onclick="addIrregularVertex()">
+                                        <i class="fa-solid fa-location-dot mr-1"></i> Solo Vértice
+                                    </button>
+                                    <button id="btnAvgVertex" class="flex-1 bg-amber-500 text-white py-1.5 px-2 rounded text-xs font-bold shadow" onclick="captureAveragedVertex()" title="Promedia 3 segundos de GPS para mayor precisión">
                                         <i class="fa-solid fa-crosshairs mr-1"></i> Promediar (3s)
                                     </button>
                                 </div>

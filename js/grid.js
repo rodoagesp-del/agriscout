@@ -11,10 +11,12 @@ let treeChartInstance = null;
 let irrDraft = {
     editingDraftId: null,
     axis: 'col', // 'col' (1,2,3...) o 'row' (A,B,C...)
-    cols: [],    // [{ label: '1', coords: [[lat,lng],...], layer: L.polyline }]
-    rows: [],    // [{ label: 'A', coords: [[lat,lng],...], layer: L.polyline }]
+    cols: [],    // [{ label: '1', coords: [[lat,lng],...], points: [{lat,lng,status}], layer: L.polyline, pointLayers: [] }]
+    rows: [],    // [{ label: 'A', coords: [[lat,lng],...], points: [{lat,lng,status}], layer: L.polyline, pointLayers: [] }]
     isTracing: false,
     activePoints: [],
+    activeTreePoints: [],
+    activeTreeMarkers: [],
     activePolyline: null,
     autoTrack: false
 };
@@ -205,6 +207,8 @@ function resetIrregularDraft() {
         rows: [],
         isTracing: false,
         activePoints: [],
+        activeTreePoints: [],
+        activeTreeMarkers: [],
         activePolyline: null,
         autoTrack: false
     };
@@ -277,6 +281,8 @@ function startIrregularLine() {
 
     irrDraft.isTracing = true;
     irrDraft.activePoints = [];
+    irrDraft.activeTreePoints = [];
+    irrDraft.activeTreeMarkers = [];
     if (irrDraft.activePolyline) irrDraftLayer.removeLayer(irrDraft.activePolyline);
     irrDraft.activePolyline = null;
 
@@ -308,6 +314,33 @@ function addIrregularVertex() {
     showToast(`Vértice ${irrDraft.activePoints.length} marcado (±${Math.round(currentLocation.acc)}m)`);
 }
 
+function addIrregularPoint(status) {
+    if (!currentLocation) return showToast("Esperando señal GPS...");
+    const pt = { lat: currentLocation.lat, lng: currentLocation.lng, status: status };
+    irrDraft.activeTreePoints.push(pt);
+
+    // También agrega el punto como vértice para que la línea pase exactamente por el árbol/hueco
+    pushVertexToActiveLine([pt.lat, pt.lng]);
+
+    const marker = L.circleMarker([pt.lat, pt.lng], {
+        color: '#ffffff',
+        fillColor: status === 'active' ? '#10b981' : '#64748b',
+        radius: status === 'active' ? 6 : 5,
+        fillOpacity: status === 'active' ? 1 : 0.7,
+        weight: 2
+    }).addTo(irrDraftLayer);
+
+    irrDraft.activeTreeMarkers.push(marker);
+
+    const treesCount = irrDraft.activeTreePoints.filter(p => p.status === 'active').length;
+    const holesCount = irrDraft.activeTreePoints.filter(p => p.status === 'empty').length;
+    const label = document.getElementById('irrLineLabel').value.trim().toUpperCase();
+    document.getElementById('irrActiveLineInfo').textContent =
+        `${irrDraft.axis === 'col' ? 'Col' : 'Fila'} ${label}: ${treesCount}🌳 / ${holesCount}⭕`;
+
+    showToast(status === 'active' ? `🌳 Árbol #${irrDraft.activeTreePoints.length} marcado` : `⭕ Hueco #${irrDraft.activeTreePoints.length} marcado`);
+}
+
 function captureAveragedVertex() {
     if (!currentLocation) return showToast("Esperando señal GPS...");
     const btn = document.getElementById('btnAvgVertex');
@@ -336,6 +369,9 @@ function cancelIrregularLine() {
     if (irrDraft.activePolyline) irrDraftLayer.removeLayer(irrDraft.activePolyline);
     irrDraft.activePolyline = null;
     irrDraft.activePoints = [];
+    irrDraft.activeTreeMarkers.forEach(m => irrDraftLayer.removeLayer(m));
+    irrDraft.activeTreeMarkers = [];
+    irrDraft.activeTreePoints = [];
     irrDraft.isTracing = false;
     irrDraft.autoTrack = false;
     const chk = document.getElementById('chkAutoTrack');
@@ -360,7 +396,9 @@ function finishIrregularLine() {
     const lineObj = {
         label: label,
         coords: [...irrDraft.activePoints],
-        layer: savedLayer
+        points: [...irrDraft.activeTreePoints],
+        layer: savedLayer,
+        pointLayers: [...irrDraft.activeTreeMarkers]
     };
 
     if (irrDraft.axis === 'col') irrDraft.cols.push(lineObj);
@@ -368,6 +406,8 @@ function finishIrregularLine() {
 
     irrDraft.activePolyline = null;
     irrDraft.activePoints = [];
+    irrDraft.activeTreePoints = [];
+    irrDraft.activeTreeMarkers = [];
     irrDraft.isTracing = false;
     irrDraft.autoTrack = false;
     const chk = document.getElementById('chkAutoTrack');
@@ -395,9 +435,10 @@ function renderIrregularLinesList() {
 
     let html = '';
     irrDraft.cols.forEach((c, idx) => {
+        const ptsBadge = (c.points && c.points.length > 0) ? ` • ${c.points.length}🌳/⭕` : '';
         html += `
         <li class="py-1.5 flex justify-between items-center">
-            <span class="font-bold text-amber-700"><i class="fa-solid fa-grip-lines-vertical mr-1"></i> Columna ${c.label} <span class="text-slate-400 font-normal">(${c.coords.length} pts)</span></span>
+            <span class="font-bold text-amber-700"><i class="fa-solid fa-grip-lines-vertical mr-1"></i> Columna ${c.label} <span class="text-slate-400 font-normal">(${c.coords.length} pts${ptsBadge})</span></span>
             <div class="flex gap-1">
                 <button onclick="toggleEditIrrLine('col', ${idx}, this)" class="text-blue-600 px-1.5 py-0.5 rounded hover:bg-blue-50" title="Ajustar vértices en mapa"><i class="fa-solid fa-pen-to-square"></i></button>
                 <button onclick="deleteIrrLine('col', ${idx})" class="text-red-500 px-1.5 py-0.5 rounded hover:bg-red-50" title="Eliminar línea"><i class="fa-solid fa-trash"></i></button>
@@ -405,9 +446,10 @@ function renderIrregularLinesList() {
         </li>`;
     });
     irrDraft.rows.forEach((r, idx) => {
+        const ptsBadge = (r.points && r.points.length > 0) ? ` • ${r.points.length}🌳/⭕` : '';
         html += `
         <li class="py-1.5 flex justify-between items-center">
-            <span class="font-bold text-purple-700"><i class="fa-solid fa-grip-lines mr-1"></i> Fila ${r.label} <span class="text-slate-400 font-normal">(${r.coords.length} pts)</span></span>
+            <span class="font-bold text-purple-700"><i class="fa-solid fa-grip-lines mr-1"></i> Fila ${r.label} <span class="text-slate-400 font-normal">(${r.coords.length} pts${ptsBadge})</span></span>
             <div class="flex gap-1">
                 <button onclick="toggleEditIrrLine('row', ${idx}, this)" class="text-blue-600 px-1.5 py-0.5 rounded hover:bg-blue-50" title="Ajustar vértices en mapa"><i class="fa-solid fa-pen-to-square"></i></button>
                 <button onclick="deleteIrrLine('row', ${idx})" class="text-red-500 px-1.5 py-0.5 rounded hover:bg-red-50" title="Eliminar línea"><i class="fa-solid fa-trash"></i></button>
@@ -447,6 +489,9 @@ function deleteIrrLine(axis, idx) {
         if (item.layer.pm && item.layer.pm.enabled()) item.layer.pm.disable();
         irrDraftLayer.removeLayer(item.layer);
     }
+    if (item && item.pointLayers) {
+        item.pointLayers.forEach(m => irrDraftLayer.removeLayer(m));
+    }
     arr.splice(idx, 1);
     setIrregularAxis(irrDraft.axis);
     renderIrregularLinesList();
@@ -458,8 +503,17 @@ function saveIrregularGrid() {
     if (typeof turf === 'undefined') return showToast("Error: Turf.js no está cargado");
     const name = document.getElementById('newGridName').value.trim();
     if (!name) return showToast("Falta nombre de la malla");
-    if (irrDraft.cols.length === 0 || irrDraft.rows.length === 0) {
-        return showToast("Necesitas al menos 1 Columna y 1 Fila trazadas");
+
+    const hasCols = irrDraft.cols.length > 0;
+    const hasRows = irrDraft.rows.length > 0;
+
+    if (!hasCols && !hasRows) {
+        return showToast("Traza al menos una línea primero");
+    }
+
+    // Si solo trazaste un eje (solo Columnas o solo Filas), usar el generador inteligente del eje opuesto
+    if (!hasCols || !hasRows) {
+        return saveSmartSingleAxisGrid(name, hasCols ? 'col' : 'row');
     }
 
     // Cerrar cualquier edición Geoman abierta y capturar coordenadas finales
@@ -543,6 +597,182 @@ function saveIrregularGrid() {
 }
 
 // =========================================================
+// GENERADOR INTELIGENTE DE EJE OPUESTO Y DETECCIÓN DE HUECOS
+// =========================================================
+function inferMissingGapsOnLine(points) {
+    if (!points || points.length < 3) return points || [];
+
+    // Calcular distancias entre puntos consecutivos para hallar el espaciamiento típico (mediana)
+    const dists = [];
+    for (let i = 1; i < points.length; i++) {
+        dists.push(getDistanceMeters(points[i - 1].lat, points[i - 1].lng, points[i].lat, points[i].lng));
+    }
+    const sortedDists = [...dists].sort((a, b) => a - b);
+    const medianDist = sortedDists[Math.floor(sortedDists.length / 2)];
+
+    if (!medianDist || medianDist < 1) return points;
+
+    const expanded = [points[0]];
+    for (let i = 1; i < points.length; i++) {
+        const prev = points[i - 1];
+        const curr = points[i];
+        const d = dists[i - 1];
+
+        // Si el salto supera 1.75 veces el espaciamiento normal, insertar huecos inferidos
+        if (d >= medianDist * 1.75) {
+            const missingCount = Math.max(1, Math.round(d / medianDist) - 1);
+            for (let m = 1; m <= missingCount; m++) {
+                const t = m / (missingCount + 1);
+                expanded.push({
+                    lat: prev.lat + (curr.lat - prev.lat) * t,
+                    lng: prev.lng + (curr.lng - prev.lng) * t,
+                    status: 'empty' // Hueco detectado automáticamente
+                });
+            }
+        }
+        expanded.push(curr);
+    }
+    return expanded;
+}
+
+function saveSmartSingleAxisGrid(name, primaryAxis) {
+    const primaryLines = primaryAxis === 'col' ? irrDraft.cols : irrDraft.rows;
+
+    // Verificar que al menos una línea tenga árboles/huecos marcados
+    const totalMarked = primaryLines.reduce((sum, l) => sum + (l.points ? l.points.length : 0), 0);
+    if (totalMarked === 0) {
+        return showToast("⚠️ Para generar el eje opuesto automáticamente, marca los árboles/huecos con los botones '+ Árbol' / '+ Hueco' al caminar, o traza el otro eje.");
+    }
+
+    const detectGaps = confirm("¿Deseas que el programa detecte automáticamente huecos sin marcar cuando haya espacios grandes entre árboles?");
+
+    // Cerrar edición Geoman abierta
+    primaryLines.forEach(item => {
+        if (item.layer && item.layer.pm && item.layer.pm.enabled()) {
+            item.layer.pm.disable();
+            item.coords = item.layer.getLatLngs().map(ll => [ll.lat, ll.lng]);
+        }
+    });
+
+    const gridId = 'grid_' + Date.now();
+    const generatedTrees = [];
+    const zoneVotes = {};
+
+    // Detección inteligente de dirección (soporta zig-zag y recorridos mixtos)
+    const refLine = primaryLines.find(l => (l.points && l.points.length >= 2) || (l.coords && l.coords.length >= 2));
+    let refDx = 0, refDy = 0;
+    if (refLine) {
+        const refPts = (refLine.points && refLine.points.length >= 2)
+            ? refLine.points.map(p => [p.lat, p.lng])
+            : refLine.coords;
+        refDy = refPts[refPts.length - 1][0] - refPts[0][0];
+        refDx = refPts[refPts.length - 1][1] - refPts[0][1];
+    }
+
+    // Alinear orientación geográfica y expandir huecos si el usuario lo solicitó
+    const processedLines = primaryLines.map(l => {
+        let pts = [...(l.points || [])];
+        let coords = [...(l.coords || [])];
+
+        const checkPts = pts.length >= 2 ? pts.map(p => [p.lat, p.lng]) : coords;
+        if (checkPts.length >= 2 && (refDx !== 0 || refDy !== 0)) {
+            const dy = checkPts[checkPts.length - 1][0] - checkPts[0][0];
+            const dx = checkPts[checkPts.length - 1][1] - checkPts[0][1];
+            const dotProduct = (refDx * dx) + (refDy * dy);
+
+            // Si el producto punto es negativo, se caminó en sentido opuesto (zig-zag):
+            // se reordena la secuencia sin alterar ninguna coordenada GPS
+            if (dotProduct < 0) {
+                pts.reverse();
+                coords.reverse();
+            }
+        }
+
+        return {
+            label: l.label,
+            coords: coords,
+            points: detectGaps ? inferMissingGapsOnLine(pts) : pts
+        };
+    });
+
+    const maxOppCount = Math.max(...processedLines.map(l => l.points.length));
+    const oppositeLines = [];
+
+    for (let oppIdx = 0; oppIdx < maxOppCount; oppIdx++) {
+        const oppLabel = primaryAxis === 'col' ? indexToLetters(oppIdx) : String(oppIdx + 1);
+        const oppCoords = [];
+
+        processedLines.forEach((pLine, pIdx) => {
+            const pt = pLine.points[oppIdx];
+            if (!pt) return;
+
+            oppCoords.push([pt.lat, pt.lng]);
+
+            const rIdx = primaryAxis === 'col' ? oppIdx : pIdx;
+            const cIdx = primaryAxis === 'col' ? pIdx : oppIdx;
+            const rowLabel = primaryAxis === 'col' ? oppLabel : pLine.label;
+            const colLabel = primaryAxis === 'col' ? pLine.label : oppLabel;
+            const code = `${rowLabel}${colLabel}`;
+
+            const detectedZone = appData.zones.find(z => isPointInPolygon([pt.lat, pt.lng], z.polygon));
+            const zId = detectedZone ? detectedZone.id : 'unknown';
+            if (zId !== 'unknown') zoneVotes[zId] = (zoneVotes[zId] || 0) + 1;
+
+            generatedTrees.push({
+                id: `tree_${gridId}_${code}`,
+                gridId: gridId,
+                code: code,
+                rowIdx: rIdx,
+                colIdx: cIdx,
+                lat: pt.lat,
+                lng: pt.lng,
+                status: pt.status === 'empty' ? 'empty' : 'active',
+                zoneId: zId,
+                treeTypeId: null,
+                isReference: false
+            });
+        });
+
+        if (oppCoords.length > 0) {
+            oppositeLines.push({ label: oppLabel, coords: oppCoords });
+        }
+    }
+
+    let mainZoneId = 'unknown', maxVotes = 0;
+    for (const [zId, count] of Object.entries(zoneVotes)) {
+        if (count > maxVotes) { maxVotes = count; mainZoneId = zId; }
+    }
+
+    const colsLines = primaryAxis === 'col'
+        ? processedLines.map(l => ({ label: l.label, coords: l.coords }))
+        : oppositeLines;
+    const rowsLines = primaryAxis === 'row'
+        ? processedLines.map(l => ({ label: l.label, coords: l.coords }))
+        : oppositeLines;
+
+    appData.grids.push({
+        id: gridId,
+        type: 'irregular',
+        name: name,
+        rows: rowsLines.length,
+        cols: colsLines.length,
+        zoneId: mainZoneId,
+        rowsLines: rowsLines,
+        colsLines: colsLines
+    });
+    appData.trees.push(...generatedTrees);
+
+    if (irrDraft.editingDraftId && appData.gridDrafts) {
+        appData.gridDrafts = appData.gridDrafts.filter(d => d.id !== irrDraft.editingDraftId);
+    }
+
+    saveData();
+    cancelDrawingGrid();
+    renderGridsOnMap();
+    showToast(`✅ Malla inteligente "${name}" generada (${generatedTrees.length} puntos)`);
+}
+
+// =========================================================
 // BORRADORES DE MALLAS INCONCLUSAS (GUARDAR Y CONTINUAR)
 // =========================================================
 function autoSaveIrregularDraft() {
@@ -561,8 +791,8 @@ function autoSaveIrregularDraft() {
         id: irrDraft.editingDraftId,
         name: draftName,
         updatedAt: new Date().toISOString(),
-        cols: irrDraft.cols.map(c => ({ label: c.label, coords: c.coords })),
-        rows: irrDraft.rows.map(r => ({ label: r.label, coords: r.coords }))
+        cols: irrDraft.cols.map(c => ({ label: c.label, coords: c.coords, points: c.points || [] })),
+        rows: irrDraft.rows.map(r => ({ label: r.label, coords: r.coords, points: r.points || [] }))
     };
 
     const existingIdx = appData.gridDrafts.findIndex(d => d.id === draftObj.id);
@@ -597,8 +827,8 @@ function saveIrregularDraft() {
         id: irrDraft.editingDraftId || ('draft_' + Date.now()),
         name: name,
         updatedAt: new Date().toISOString(),
-        cols: irrDraft.cols.map(c => ({ label: c.label, coords: c.coords })),
-        rows: irrDraft.rows.map(r => ({ label: r.label, coords: r.coords }))
+        cols: irrDraft.cols.map(c => ({ label: c.label, coords: c.coords, points: c.points || [] })),
+        rows: irrDraft.rows.map(r => ({ label: r.label, coords: r.coords, points: r.points || [] }))
     };
 
     const existingIdx = appData.gridDrafts.findIndex(d => d.id === draftObj.id);
@@ -656,16 +886,26 @@ function resumeGridDraft(draftId) {
     // Reconstruir las polilíneas guardadas sobre el mapa (solo en la capa temporal de edición)
     (draft.cols || []).forEach(c => {
         const layer = L.polyline(c.coords, { color: '#f59e0b', weight: 3, opacity: 0.9 })
-            .addTo(irrDraftLayer)
-            .bindTooltip(`Col ${c.label}`, { sticky: true });
-        irrDraft.cols.push({ label: c.label, coords: c.coords, layer });
+            .addTo(irrDraftLayer).bindTooltip(`Col ${c.label}`, { sticky: true });
+        const pointLayers = (c.points || []).map(pt =>
+            L.circleMarker([pt.lat, pt.lng], {
+                color: '#ffffff', fillColor: pt.status === 'active' ? '#10b981' : '#64748b',
+                radius: pt.status === 'active' ? 6 : 5, fillOpacity: 0.9, weight: 2
+            }).addTo(irrDraftLayer)
+        );
+        irrDraft.cols.push({ label: c.label, coords: c.coords, points: c.points || [], layer, pointLayers });
     });
 
     (draft.rows || []).forEach(r => {
         const layer = L.polyline(r.coords, { color: '#9333ea', weight: 3, opacity: 0.9 })
-            .addTo(irrDraftLayer)
-            .bindTooltip(`Fila ${r.label}`, { sticky: true });
-        irrDraft.rows.push({ label: r.label, coords: r.coords, layer });
+            .addTo(irrDraftLayer).bindTooltip(`Fila ${r.label}`, { sticky: true });
+        const pointLayers = (r.points || []).map(pt =>
+            L.circleMarker([pt.lat, pt.lng], {
+                color: '#ffffff', fillColor: pt.status === 'active' ? '#10b981' : '#64748b',
+                radius: pt.status === 'active' ? 6 : 5, fillOpacity: 0.9, weight: 2
+            }).addTo(irrDraftLayer)
+        );
+        irrDraft.rows.push({ label: r.label, coords: r.coords, points: r.points || [], layer, pointLayers });
     });
 
     setIrregularAxis(irrDraft.cols.length >= irrDraft.rows.length ? 'row' : 'col');
@@ -1294,249 +1534,172 @@ async function exportZoneBanner(targetZoneId = 'all') {
     // 5. Descargar PNG en máxima calidad
     const safeName = (targetZoneId === 'all' ? 'Todas_las_Zonas' : (zonesToExport[0]?.name || 'Zona')).replace(/\s+/g, '_');
     const link = document.createElement('a');
-    link.download = `AgriScout_Banner_HD_${safeName}_${new Date().toISOString().split('T')[0]}.png`;
-    link.href = canvas.toDataURL('image/png', 1.0);
-    document.body.appendChild(link);
+    link.download = `AgriScout_${safeName}_HD.png`;
+    link.href = canvas.toDataURL('image/png');
     link.click();
-    document.body.removeChild(link);
-
-    showToast("✅ Banner HD descargado correctamente");
+    showToast("✅ Mapa HD exportado");
 }
 
-function drawBannerLabel(ctx, text, x, y, bgColor, textColor, fontSize = 18) {
+function drawBannerLabel(ctx, text, x, y, bgColor, textColor, fontSize) {
     ctx.font = `bold ${fontSize}px Inter, Arial, sans-serif`;
     const metrics = ctx.measureText(text);
-    const padX = 8, padY = 4;
+    const padX = 10, padY = 6;
     const w = metrics.width + padX * 2;
     const h = fontSize + padY * 2;
 
     ctx.fillStyle = bgColor;
-    ctx.fillRect(x - w / 2, y - h / 2, w, h);
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x - w / 2, y - h / 2, w, h);
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y - h / 2, w, h, 6);
+    ctx.fill();
 
     ctx.fillStyle = textColor;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, x, y + 1);
-    ctx.textAlign = 'start';
-    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(text, x, y);
 }
 
 // =========================================================
-// REPORTE DE EVOLUCIÓN INDIVIDUAL POR ÁRBOL (HOJA DE VIDA)
+// FUNCIONES PARA MODAL DE ÁRBOL: PESTAÑAS Y GRÁFICA
 // =========================================================
 function switchTreeModalTab(tab) {
-    const tabInfo = document.getElementById('treeTabInfo');
-    const tabChart = document.getElementById('treeTabChart');
+    const info = document.getElementById('treeTabInfo');
+    const chart = document.getElementById('treeTabChart');
     const btnInfo = document.getElementById('btnTreeTabInfo');
     const btnChart = document.getElementById('btnTreeTabChart');
 
-    if (tab === 'chart') {
-        tabInfo.classList.add('hidden');
-        tabChart.classList.remove('hidden');
-        btnChart.className = 'flex-1 py-1.5 rounded text-xs font-bold bg-purple-600 text-white shadow';
-        btnInfo.className = 'flex-1 py-1.5 rounded text-xs font-bold text-slate-600 hover:bg-slate-200';
-        generateTreeEvolutionChart();
-    } else {
-        tabChart.classList.add('hidden');
-        tabInfo.classList.remove('hidden');
+    if (tab === 'info') {
+        info.classList.remove('hidden');
+        chart.classList.add('hidden');
         btnInfo.className = 'flex-1 py-1.5 rounded text-xs font-bold bg-indigo-600 text-white shadow';
         btnChart.className = 'flex-1 py-1.5 rounded text-xs font-bold text-slate-600 hover:bg-slate-200';
+    } else {
+        info.classList.add('hidden');
+        chart.classList.remove('hidden');
+        btnInfo.className = 'flex-1 py-1.5 rounded text-xs font-bold text-slate-600 hover:bg-slate-200';
+        btnChart.className = 'flex-1 py-1.5 rounded text-xs font-bold bg-indigo-600 text-white shadow';
+        updateTreeChartCategorySelect();
     }
 }
 
 function updateTreeChartCategorySelect() {
-    const catSelect = document.getElementById('treeChartCategorySelect');
-    if (!catSelect) return;
-    catSelect.innerHTML = '';
+    const sel = document.getElementById('treeChartCategorySelect');
+    if (!sel) return;
+    sel.innerHTML = '';
     appData.categories.forEach(cat => {
-        if (cat.items && cat.items.length > 0) {
-            catSelect.innerHTML += `<option value="${cat.id}">${cat.name}</option>`;
-        }
+        sel.innerHTML += `<option value="${cat.id}">${cat.name}</option>`;
     });
     updateTreeChartItemSelect();
 }
 
 function updateTreeChartItemSelect() {
     const catId = document.getElementById('treeChartCategorySelect')?.value;
-    const itemSelect = document.getElementById('treeChartItemSelect');
-    if (!itemSelect) return;
-    itemSelect.innerHTML = '';
-
+    const itemSel = document.getElementById('treeChartItemSelect');
+    if (!itemSel) return;
+    itemSel.innerHTML = '';
     const cat = appData.categories.find(c => c.id === catId);
-    if (cat && cat.items) {
-        cat.items.forEach(item => {
-            const labelType = item.type === 'cuantitativa' ? '(Valor Numérico)' : '(Nivel 0-4)';
-            itemSelect.innerHTML += `<option value="${item.id}">${item.name} ${labelType}</option>`;
+    if (cat) {
+        cat.items.forEach(it => {
+            itemSel.innerHTML += `<option value="${it.id}">${it.name}</option>`;
         });
     }
-
-    const tabChart = document.getElementById('treeTabChart');
-    if (tabChart && !tabChart.classList.contains('hidden')) {
-        generateTreeEvolutionChart();
-    }
-}
-
-function clearTreeChartDates() {
-    const startEl = document.getElementById('treeChartDateStart');
-    const endEl = document.getElementById('treeChartDateEnd');
-    if (startEl) startEl.value = '';
-    if (endEl) endEl.value = '';
     generateTreeEvolutionChart();
 }
 
 function generateTreeEvolutionChart() {
-    if (!selectedTreeId) return;
     const tree = appData.trees.find(t => t.id === selectedTreeId);
     if (!tree) return;
 
     const catId = document.getElementById('treeChartCategorySelect')?.value;
     const itemId = document.getElementById('treeChartItemSelect')?.value;
-    if (!catId || !itemId) return;
-
-    const cat = appData.categories.find(c => c.id === catId);
-    const item = cat?.items.find(i => i.id === itemId);
-    if (!item) return;
-
-    const isQuant = item.type === 'cuantitativa';
     const dateStart = document.getElementById('treeChartDateStart')?.value;
     const dateEnd = document.getElementById('treeChartDateEnd')?.value;
 
-    // Filtrar evaluaciones pertenecientes únicamente a este árbol
-    let evals = appData.evaluations.filter(ev => ev.treeId === tree.id);
-    if (dateStart) {
-        const dStart = new Date(dateStart + 'T00:00:00');
-        evals = evals.filter(e => new Date(e.timestamp) >= dStart);
-    }
-    if (dateEnd) {
-        const dEnd = new Date(dateEnd + 'T23:59:59');
-        evals = evals.filter(e => new Date(e.timestamp) <= dEnd);
-    }
+    const cat = appData.categories.find(c => c.id === catId);
+    const item = cat?.items.find(i => i.id === itemId);
 
-    evals.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
-
-    const noDataEl = document.getElementById('treeChartNoDataMsg');
     const canvasWrapper = document.getElementById('treeChartCanvasWrapper');
+    const noDataMsg = document.getElementById('treeChartNoDataMsg');
+    const titleEl = document.getElementById('treeChartTitle');
+    const subtitleEl = document.getElementById('treeChartSubtitle');
     const summaryEl = document.getElementById('treeChartEvolutionSummary');
 
-    document.getElementById('treeChartTitle').textContent = `${tree.code} — ${item.name}`;
-    document.getElementById('treeChartSubtitle').textContent = isQuant
-        ? 'Evolución de Valor Numérico'
-        : 'Evolución de Intensidad (0 = Ausencia, 1 a 4 = Nivel)';
-
-    if (evals.length === 0) {
-        noDataEl.classList.remove('hidden');
+    if (!item) {
         canvasWrapper.classList.add('hidden');
-        summaryEl.classList.add('hidden');
-        if (treeChartInstance) { treeChartInstance.destroy(); treeChartInstance = null; }
+        noDataMsg.classList.remove('hidden');
+        noDataMsg.textContent = 'Selecciona una categoría y viñeta.';
         return;
     }
 
-    noDataEl.classList.add('hidden');
-    canvasWrapper.classList.remove('hidden');
+    const evals = appData.evaluations
+        .filter(ev => ev.treeId === tree.id)
+        .filter(ev => {
+            if (dateStart && new Date(ev.timestamp) < new Date(dateStart)) return false;
+            if (dateEnd && new Date(ev.timestamp) > new Date(dateEnd + 'T23:59:59')) return false;
+            return true;
+        })
+        .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
 
-    // Construir serie cronológica con número de semana y fecha exacta
-    const points = evals.map(ev => {
-        const d = new Date(ev.timestamp);
-        const [, weekNum] = typeof getWeekNumber === 'function' ? getWeekNumber(d) : [d.getFullYear(), ''];
-        const dateStr = d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short' });
-        const label = weekNum ? `Sem ${weekNum}\n(${dateStr})` : dateStr;
+    const labels = [];
+    const values = [];
 
-        let val = 0;
-        if (ev.data && ev.data[itemId] && ev.data[itemId].presence) {
-            const parsed = parseFloat(ev.data[itemId].severity);
-            val = !isNaN(parsed) ? parsed : (isQuant ? 0 : 1);
+    evals.forEach(ev => {
+        const d = ev.data[itemId];
+        const dateStr = new Date(ev.timestamp).toLocaleDateString();
+        labels.push(dateStr);
+        if (d && d.presence) {
+            const sev = d.severity ? parseFloat(d.severity) : 1;
+            values.push(isNaN(sev) ? 1 : sev);
+        } else {
+            values.push(0);
         }
-        return { label, value: val, sortKey: d.getTime() };
     });
 
-    const labels = points.map(p => p.label);
-    const dataPoints = points.map(p => p.value);
-
-    // Cálculo de límites 3 Sigma (últimos 3 meses / 90 días)
-    let limits = null;
-    if (dataPoints.length >= 2) {
-        const latestTime = points[points.length - 1].sortKey;
-        const cutoffTime = latestTime - (90 * 24 * 60 * 60 * 1000);
-        const recent = points.filter(p => p.sortKey >= cutoffTime).map(p => p.value);
-        const basePoints = recent.length >= 2 ? recent : dataPoints;
-
-        const mean = basePoints.reduce((acc, v) => acc + v, 0) / basePoints.length;
-        const variance = basePoints.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / basePoints.length;
-        const stdDev = Math.sqrt(variance);
-
-        const upperLimit = isQuant ? (mean + 3 * stdDev) : Math.min(4, mean + 3 * stdDev);
-        const lowerLimit = Math.max(0, mean - 3 * stdDev);
-
-        limits = { mean, stdDev, upperLimit, lowerLimit, countUsed: basePoints.length };
+    if (treeChartInstance) {
+        treeChartInstance.destroy();
+        treeChartInstance = null;
     }
 
-    if (treeChartInstance) treeChartInstance.destroy();
+    if (labels.length === 0) {
+        canvasWrapper.classList.add('hidden');
+        noDataMsg.classList.remove('hidden');
+        noDataMsg.textContent = 'No hay evaluaciones registradas para este árbol en el rango seleccionado.';
+        summaryEl.classList.add('hidden');
+        titleEl.textContent = 'Evolución del Árbol';
+        subtitleEl.textContent = '';
+        return;
+    }
+
+    canvasWrapper.classList.remove('hidden');
+    noDataMsg.classList.add('hidden');
+    titleEl.textContent = `Evolución: ${item.name}`;
+    subtitleEl.textContent = `Árbol ${tree.code}`;
+
     const ctx = document.getElementById('treeEvolutionChart').getContext('2d');
-
-    const datasets = [{
-        label: isQuant ? 'Valor Registrado' : 'Nivel de Severidad',
-        data: dataPoints,
-        borderColor: '#7e22ce',
-        backgroundColor: 'rgba(126, 34, 206, 0.12)',
-        borderWidth: 2.5,
-        pointBackgroundColor: '#ffffff',
-        pointBorderColor: '#7e22ce',
-        pointBorderWidth: 2,
-        pointRadius: 5,
-        pointHoverRadius: 7,
-        fill: true,
-        tension: 0.25
-    }];
-
-    if (limits) {
-        datasets.push({
-            label: `LSC (+3σ): ${limits.upperLimit.toFixed(1)}`,
-            data: new Array(dataPoints.length).fill(parseFloat(limits.upperLimit.toFixed(2))),
-            borderColor: '#ef4444',
-            borderWidth: 1.5,
-            borderDash: [5, 5],
-            pointRadius: 0,
-            fill: false
-        });
-        datasets.push({
-            label: `LIC (-3σ): ${limits.lowerLimit.toFixed(1)}`,
-            data: new Array(dataPoints.length).fill(parseFloat(limits.lowerLimit.toFixed(2))),
-            borderColor: '#f59e0b',
-            borderWidth: 1.5,
-            borderDash: [5, 5],
-            pointRadius: 0,
-            fill: false
-        });
-    }
-
     treeChartInstance = new Chart(ctx, {
         type: 'line',
-        data: { labels, datasets },
+        data: {
+            labels: labels,
+            datasets: [{
+                label: item.name,
+                data: values,
+                borderColor: '#7c3aed',
+                backgroundColor: 'rgba(124, 58, 237, 0.1)',
+                fill: true,
+                tension: 0.3,
+                pointRadius: 4,
+                pointBackgroundColor: '#7c3aed'
+            }]
+        },
         options: {
             responsive: true,
             maintainAspectRatio: false,
             plugins: {
-                legend: {
-                    display: true,
-                    position: 'bottom',
-                    labels: { boxWidth: 12, font: { size: 10, weight: 'bold' } }
-                },
+                legend: { display: false },
                 tooltip: {
                     callbacks: {
-                        label: function(context) {
-                            if (context.datasetIndex === 0 && context.parsed.y !== null) {
-                                const v = context.parsed.y;
-                                if (!isQuant) {
-                                    if (v === 0) return 'Ausencia (0)';
-                                    const desc = item.labels && item.labels[v] ? ` - ${item.labels[v]}` : '';
-                                    return `Nivel ${v}${desc}`;
-                                }
-                                return `Valor: ${v}`;
-                            }
-                            return context.dataset.label || '';
+                        label: (ctx) => {
+                            const v = ctx.parsed.y;
+                            return v === 0 ? 'Sin presencia' : `Severidad: ${v}`;
                         }
                     }
                 }
@@ -1544,107 +1707,37 @@ function generateTreeEvolutionChart() {
             scales: {
                 y: {
                     beginAtZero: true,
-                    max: isQuant ? undefined : 4,
-                    ticks: isQuant ? {} : { stepSize: 1 },
-                    grid: { color: '#f1f5f9' }
-                },
-                x: {
-                    ticks: { font: { size: 10 }, maxRotation: 45, minRotation: 45 },
-                    grid: { display: false }
+                    ticks: { stepSize: 1 }
                 }
             }
         }
     });
 
-    renderTreeChartEvolutionSummary(dataPoints, points, isQuant, limits);
+    // Resumen
+    const maxVal = Math.max(...values);
+    const avgVal = values.reduce((s, v) => s + v, 0) / values.length;
+    const lastVal = values[values.length - 1];
+
+    summaryEl.classList.remove('hidden');
+    summaryEl.innerHTML = `
+        <div class="grid grid-cols-3 gap-2 text-center text-xs">
+            <div class="bg-purple-50 p-2 rounded border border-purple-200">
+                <span class="block font-bold text-purple-800">Máximo</span>
+                <span class="text-purple-900">${maxVal}</span>
+            </div>
+            <div class="bg-purple-50 p-2 rounded border border-purple-200">
+                <span class="block font-bold text-purple-800">Promedio</span>
+                <span class="text-purple-900">${avgVal.toFixed(2)}</span>
+            </div>
+            <div class="bg-purple-50 p-2 rounded border border-purple-200">
+                <span class="block font-bold text-purple-800">Último</span>
+                <span class="text-purple-900">${lastVal}</span>
+            </div>
+        </div>`;
 }
 
-function renderTreeChartEvolutionSummary(dataPoints, points, isQuant, limits) {
-    const container = document.getElementById('treeChartEvolutionSummary');
-    if (!container) return;
-
-    container.classList.remove('hidden');
-
-    if (dataPoints.length < 2 || !limits) {
-        container.innerHTML = `
-            <div class="p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-center text-[11px] font-bold text-slate-500">
-                <i class="fa-solid fa-circle-info mr-1"></i>
-                Se necesitan al menos 2 evaluaciones en este árbol para calcular la tendencia y límites (3σ).
-            </div>`;
-        return;
-    }
-
-    const currentVal = dataPoints[dataPoints.length - 1];
-    const prevVal = dataPoints[dataPoints.length - 2];
-    const diff = currentVal - prevVal;
-
-    let pctText = '0.0%';
-    if (prevVal === 0) pctText = currentVal > 0 ? '+100%' : '0.0%';
-    else pctText = (diff > 0 ? '+' : '') + ((diff / prevVal) * 100).toFixed(1) + '%';
-
-    const { mean, upperLimit, lowerLimit, countUsed } = limits;
-
-    let historyBadge = '';
-    if (currentVal > upperLimit) {
-        historyBadge = `<div class="mt-2 p-1.5 rounded bg-white/75 border border-current text-[11px] font-bold text-center"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Supera límite superior LSC (${upperLimit.toFixed(1)})</div>`;
-    } else if (currentVal < lowerLimit) {
-        historyBadge = `<div class="mt-2 p-1.5 rounded bg-white/75 border border-current text-[11px] font-bold text-center"><i class="fa-solid fa-circle-exclamation mr-1"></i>Bajo límite inferior LIC (${lowerLimit.toFixed(1)})</div>`;
-    } else {
-        historyBadge = `<div class="mt-2 p-1.5 rounded bg-white/75 border border-slate-300 text-slate-700 text-[11px] font-semibold text-center"><i class="fa-solid fa-check-circle text-emerald-600 mr-1"></i>Dentro de control 3σ (${lowerLimit.toFixed(1)} - ${upperLimit.toFixed(1)})</div>`;
-    }
-
-    let cardStyle = 'bg-slate-50 border-slate-300 text-slate-700';
-    let iconHTML = '<i class="fa-solid fa-minus text-lg"></i>';
-    let statusLabel = 'Sin cambios respecto a la evaluación anterior';
-
-    if (diff > 0) {
-        cardStyle = 'bg-emerald-50 border-emerald-400 text-emerald-800';
-        iconHTML = '<i class="fa-solid fa-arrow-up text-lg"></i>';
-        statusLabel = 'Incremento respecto a la evaluación anterior';
-    } else if (diff < 0) {
-        cardStyle = 'bg-red-50 border-red-400 text-red-800';
-        iconHTML = '<i class="fa-solid fa-arrow-down text-lg"></i>';
-        statusLabel = 'Disminución respecto a la evaluación anterior';
-    }
-
-    const prevLabel = points[points.length - 2].label.replace('\n', ' ');
-    const currLabel = points[points.length - 1].label.replace('\n', ' ');
-
-    container.innerHTML = `
-        <div class="p-3 rounded-xl border-2 shadow-sm ${cardStyle}">
-            <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-9 h-9 rounded-full bg-white/80 flex items-center justify-center shadow-sm shrink-0">
-                        ${iconHTML}
-                    </div>
-                    <div>
-                        <p class="text-[10px] font-bold uppercase opacity-80 leading-tight">${statusLabel}</p>
-                        <p class="text-xl font-black">${pctText}</p>
-                    </div>
-                </div>
-                <div class="text-right text-[11px] font-semibold opacity-90">
-                    <div>Ant (${prevLabel}): <b>${prevVal}</b></div>
-                    <div>Act (${currLabel}): <b>${currentVal}</b></div>
-                </div>
-            </div>
-            <div class="grid grid-cols-3 gap-1.5 mt-2 pt-2 border-t border-current/20 text-center text-[11px]">
-                <div class="bg-white/60 rounded p-1">
-                    <span class="block text-[9px] uppercase opacity-75 font-bold">LIC (-3σ)</span>
-                    <span class="font-black">${lowerLimit.toFixed(1)}</span>
-                </div>
-                <div class="bg-white/60 rounded p-1">
-                    <span class="block text-[9px] uppercase opacity-75 font-bold">Prom (3m)</span>
-                    <span class="font-black">${mean.toFixed(1)}</span>
-                </div>
-                <div class="bg-white/60 rounded p-1">
-                    <span class="block text-[9px] uppercase opacity-75 font-bold">LSC (+3σ)</span>
-                    <span class="font-black">${upperLimit.toFixed(1)}</span>
-                </div>
-            </div>
-            ${historyBadge}
-            <p class="text-[9px] text-center opacity-70 mt-1.5 font-medium">
-                Base estadística del árbol: últimos 3 meses (${countUsed} evaluaciones)
-            </p>
-        </div>
-    `;
+function clearTreeChartDates() {
+    document.getElementById('treeChartDateStart').value = '';
+    document.getElementById('treeChartDateEnd').value = '';
+    generateTreeEvolutionChart();
 }
